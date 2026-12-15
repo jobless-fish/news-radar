@@ -272,7 +272,15 @@ def _cluster_locked(conn: sqlite3.Connection, now: int, params: StoryParams, idf
         # 사라지는 묶음을 연 기사는 이제 '시작'이 아니므로 합칠 때의 유사도를 적어 둔다
         conn.execute("UPDATE articles SET story_sim = ? WHERE story_id = ? AND story_sim IS NULL",
                      (story.merge_sim, story.id))
-        conn.execute("UPDATE articles SET story_id = ? WHERE story_id = ?", (story.final().id, story.id))
+        keep_id = story.final().id
+        conn.execute("UPDATE articles SET story_id = ? WHERE story_id = ?", (keep_id, story.id))
+        # 이슈 기록도 남는 묶음으로 옮긴다. 같은 시각에 둘 다 있으면 남는 묶음의 기록을 둔다
+        conn.execute(
+            """DELETE FROM trend_snapshots WHERE story_id = ?
+                   AND at IN (SELECT at FROM trend_snapshots WHERE story_id = ?)""",
+            (story.id, keep_id),
+        )
+        conn.execute("UPDATE trend_snapshots SET story_id = ? WHERE story_id = ?", (keep_id, story.id))
         conn.execute("DELETE FROM stories WHERE id = ?", (story.id,))
     conn.executemany(
         "UPDATE articles SET story_id = ?, story_sim = ? WHERE id = ?",
@@ -317,9 +325,11 @@ def _merge_touched(active: list[_Story], index_story, candidates, params: StoryP
 
 
 def rebuild(conn: sqlite3.Connection, now: int, params: StoryParams = StoryParams()) -> ClusterResult:
-    """묶음을 모두 지우고 처음부터 다시 묶는다. 기준값을 바꾼 뒤에 쓴다."""
+    """묶음을 모두 지우고 처음부터 다시 묶는다. 기준값을 바꾼 뒤에 쓴다.
+    묶음 번호가 처음부터 다시 매겨지므로 옛 묶음 번호로 남긴 이슈 판정 기록도 지운다."""
     with conn:
         conn.execute("UPDATE articles SET story_id = NULL, story_sim = NULL")
+        conn.execute("DELETE FROM trend_snapshots")
         conn.execute("DELETE FROM stories")
     return cluster_pending(conn, now, params)
 
@@ -330,6 +340,7 @@ def refresh_after_prune(conn: sqlite3.Connection) -> int:
     deleted = conn.execute(
         "DELETE FROM stories WHERE NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = stories.id)"
     ).rowcount
+    conn.execute("DELETE FROM trend_snapshots WHERE story_id NOT IN (SELECT id FROM stories)")
     conn.execute(
         """UPDATE stories SET
                article_count = (SELECT COUNT(*) FROM articles a WHERE a.story_id = stories.id),

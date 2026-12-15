@@ -106,10 +106,17 @@ def test_rebuild_with_stricter_threshold(conn):
             add(conn, outlet, title, T0 + i * 60)
     cluster_pending(conn, T0 + 600)
     assert len({story_of(conn, t) for _, t in EVENT_A}) == 1
+    with conn:
+        conn.execute(
+            """INSERT INTO trend_snapshots VALUES (?, ?, 1, 3.0, 3, 3, 3, 3, 1, 3, 3)""",
+            (T0 + 300, story_of(conn, EVENT_A[0][1])),
+        )
     result = rebuild(conn, T0 + 600, StoryParams(threshold=0.99))
     assert result.joined == 0
     assert len({story_of(conn, t) for _, t in EVENT_A}) == 3
     assert conn.execute("SELECT COUNT(*) FROM stories").fetchone()[0] == len(FILLER) + 3
+    # 묶음 번호가 다시 매겨지므로 옛 번호로 남긴 판정 기록은 지운다
+    assert conn.execute("SELECT COUNT(*) FROM trend_snapshots").fetchone()[0] == 0
 
 
 def test_prune_removes_empty_stories_and_recounts(conn):
@@ -153,7 +160,8 @@ def test_migrates_v1_database(tmp_path):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert conn.execute("SELECT COUNT(*) FROM trend_snapshots").fetchone()[0] == 0
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(articles)")}
     assert {"story_id", "story_sim"} <= cols
     assert "excluded" in {r["name"] for r in conn.execute("PRAGMA table_info(fetch_log)")}
@@ -178,8 +186,13 @@ def test_bridge_article_merges_fragments(conn, merge):
     cluster_pending(conn, T0 + 120, params)
     first, second = story_of(conn, BRIDGE[0][1]), story_of(conn, BRIDGE[1][1])
     assert first != second  # 처음 두 기사만으로는 기준값에 못 미친다
+    snap = """INSERT INTO trend_snapshots (at, story_id, rank, heat, outlets, sources, new_outlets, articles,
+                  is_issue, active_outlets, issue_min) VALUES (?, ?, ?, 1, 1, 1, 1, 1, 0, 13, 4)"""
     with conn:
         add(conn, *BRIDGE[2], T0 + 300)
+        conn.execute(snap, (T0 + 150, first, 1))
+        conn.execute(snap, (T0 + 150, second, 2))  # 같은 시각에 둘 다 기록이 있으면 남는 묶음 것을 둔다
+        conn.execute(snap, (T0 + 200, second, 1))
     result = cluster_pending(conn, T0 + 400, params)
     ids = {story_of(conn, t) for _, t in BRIDGE}
     if not merge:
@@ -194,6 +207,8 @@ def test_bridge_article_merges_fragments(conn, merge):
     assert sims[BRIDGE[0][1]] is None
     assert 0.35 <= sims[BRIDGE[1][1]] < 1
     assert story_detail(conn, first).count("시작") == 1
+    snaps = conn.execute("SELECT at, story_id, rank FROM trend_snapshots ORDER BY at").fetchall()
+    assert [tuple(r) for r in snaps] == [(T0 + 150, first, 1), (T0 + 200, first, 1)]
 
 
 def test_merge_within_one_batch(conn):

@@ -1,4 +1,4 @@
-"""명령줄: news-radar collect | run | status | recent | prune | cluster | stories | story"""
+"""명령줄: news-radar collect | run | status | recent | prune | cluster | stories | story | trends | issues"""
 
 from __future__ import annotations
 
@@ -14,10 +14,11 @@ from .collector import Collector, CollectResult
 from .config import Config, ConfigError, load_config
 from .db import connect, sync_feeds
 from .fetcher import Fetcher
-from .report import recent_articles, status_report, stories_report, story_detail
+from .report import issues_report, recent_articles, status_report, stories_report, story_detail, trends_report
 from .retention import prune
 from .stories import StoryParams, cluster_pending, rebuild
-from .timeparse import fmt_kst
+from .timeparse import KST, fmt_kst
+from .trends import IssueWatcher, Trend, TrendParams, compute_trends
 
 log = logging.getLogger("newsradar")
 
@@ -72,8 +73,21 @@ def _story_params(config: Config) -> StoryParams:
     return StoryParams(threshold=config.settings.story_threshold, window_s=config.settings.story_window_s)
 
 
+def _trend_params(config: Config) -> TrendParams:
+    s = config.settings
+    return TrendParams(window_s=s.issue_window_s, half_life_s=s.heat_half_life_s,
+                       min_outlets=s.issue_min_outlets, share=s.issue_share)
+
+
 # 새 기사가 들어와도 묶기는 이 간격보다 자주 하지 않는다 (IDF를 매번 다시 계산하므로)
 CLUSTER_EVERY_S = 60
+# 이슈 판정을 기록하는 간격
+SNAPSHOT_EVERY_S = 300
+
+
+def _describe_issue(t: Trend) -> str:
+    same = "" if t.sources == t.outlets else f", 동시 공개를 하나로 세면 {t.sources}곳"
+    return f"새 이슈: [{t.story_id}] {t.title} (언론사 {t.outlets}곳{same}: {', '.join(t.outlet_names)})"
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -84,9 +98,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     collector = Collector(conn, config, fetcher)
     log.info("수집 시작: 피드 %d개, DB %s", len(collector.enabled_ids()), config.settings.db_path)
     params = _story_params(config)
+    watcher = IssueWatcher(_trend_params(config))
     next_prune = 0.0
     next_cluster = 0.0
+    next_snapshot = 0.0
     pending_cluster = True
+    check_issues = False
     try:
         while not stop.is_set():
             if time.time() >= next_prune:
@@ -106,6 +123,16 @@ def cmd_run(args: argparse.Namespace) -> int:
                                  c.assigned, c.joined, c.new_stories, c.merged)
                     pending_cluster = False
                     next_cluster = time.time() + CLUSTER_EVERY_S
+                    check_issues = True
+                # 판정은 묶은 직후마다(최대 1분 간격), 기록은 5분마다와 새 이슈가 생길 때
+                if check_issues or time.time() >= next_snapshot:
+                    save = time.time() >= next_snapshot
+                    _, new_issues = watcher.check(conn, int(time.time()), save=save)
+                    for t in new_issues:
+                        log.info(_describe_issue(t))
+                    if save:
+                        next_snapshot = time.time() + SNAPSHOT_EVERY_S
+                    check_issues = False
             except Exception:  # DB 잠금 같은 일시 오류로 수집 루프 전체가 죽지 않게 한다
                 log.exception("수집 중 오류. 잠시 뒤 다시 시도합니다")
                 stop.wait(30)
@@ -169,6 +196,27 @@ def cmd_story(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_at(text: str | None) -> int:
+    if not text:
+        return int(time.time())
+    from datetime import datetime
+
+    return int(datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=KST).timestamp())
+
+
+def cmd_trends(args: argparse.Namespace) -> int:
+    config, conn = _open(args)
+    board = compute_trends(conn, _parse_at(args.at), _trend_params(config))
+    print(trends_report(board, limit=args.n))
+    return 0
+
+
+def cmd_issues(args: argparse.Namespace) -> int:
+    _, conn = _open(args)
+    print(issues_report(conn, int(time.time()), hours=args.hours))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="news-radar", description="국내 언론사 RSS 수집기")
     parser.add_argument("--config", default="feeds.toml", help="설정 파일 (기본 feeds.toml)")
@@ -211,6 +259,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("story", help="묶음 하나의 기사 목록")
     p.add_argument("id", type=int)
     p.set_defaults(func=cmd_story)
+
+    p = sub.add_parser("trends", help="지금 뜨는 묶음과 이슈 (화제도 순)")
+    p.add_argument("-n", type=int, default=10)
+    p.add_argument("--at", help='지난 시점 다시 보기, KST "YYYY-MM-DD HH:MM" (그때 알던 기사만 쓴다)')
+    p.set_defaults(func=cmd_trends)
+
+    p = sub.add_parser("issues", help="이슈 이력 (run이 남긴 판정 기록)")
+    p.add_argument("--hours", type=int, default=24)
+    p.set_defaults(func=cmd_issues)
     return parser
 
 

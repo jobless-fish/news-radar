@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from newsradar import cli
 from newsradar.cli import main
 from newsradar.config import ConfigError, load_config, parse_config
 
@@ -25,6 +26,8 @@ def test_bundled_feeds_toml_is_valid():
     ({"settings": {"min_interval_s": 900, "max_interval_s": 600}}, "min_interval_s"),
     ({"feeds": [{"id": "a", "outlet": "x", "url": "https://x", "exclude_paths": ["jp"]}]}, "exclude_paths"),
     ({"settings": {"story_threshold": 0}}, "story_threshold"),
+    ({"settings": {"issue_share": 1.5}}, "issue_share"),
+    ({"settings": {"issue_min_outlets": 1}}, "issue_min_outlets"),
 ])
 def test_config_errors(data, message):
     with pytest.raises(ConfigError, match=message):
@@ -75,5 +78,24 @@ def test_cluster_and_story_commands(tmp_path, capsys):
     story_id = connect(db).execute("SELECT story_id FROM articles WHERE outlet = '가나일보'").fetchone()[0]
     assert main(args + ["story", str(story_id)]) == 0
     assert "언론사 2곳" in capsys.readouterr().out
+    assert main(args + ["trends"]) == 0
+    out = capsys.readouterr().out
+    assert "지금 뜨는 묶음" in out and "가나일보" in out
+    assert main(args + ["trends", "--at", "2026-12-15 10:00"]) == 0
+    assert "두 곳 이상이 다룬 묶음이 없습니다" in capsys.readouterr().out
+    assert main(args + ["issues"]) == 0
+    assert "기록된 이슈가 없습니다" in capsys.readouterr().out
     assert main(args + ["cluster", "--rebuild", "--threshold", "0.99"]) == 0
     assert "기존 묶음에 0건" in capsys.readouterr().out
+
+
+def test_new_issue_log_line():
+    from newsradar.trends import Trend
+
+    t = Trend(story_id=7, title="공시가격 발표", heat=2.1, outlets=4, sources=2, simultaneous=3, photo_only=0,
+              new_outlets=4, articles=5, first_at=0, last_at=0,
+              outlet_names=("뉴시스", "연합뉴스", "이데일리", "조선일보"), is_issue=True)
+    assert cli._describe_issue(t) == ("새 이슈: [7] 공시가격 발표 (언론사 4곳, 동시 공개를 하나로 세면 2곳: "
+                                      "뉴시스, 연합뉴스, 이데일리, 조선일보)")
+    plain = cli._describe_issue(Trend(**{**t.__dict__, "sources": 4}))
+    assert "동시 공개" not in plain and "(언론사 4곳: 뉴시스" in plain

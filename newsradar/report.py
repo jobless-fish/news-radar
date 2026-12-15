@@ -175,3 +175,53 @@ def story_detail(conn: sqlite3.Connection, story_id: int) -> str:
             f"언론사 {s['outlet_count']}곳 · 기사 {s['article_count']}건 · "
             f"{fmt_kst(s['first_at'])} ~ {fmt_kst(s['last_at'])}")
     return head + "\n\n" + table(["기사 시각", "언론사", "유사도", "제목"], rows, right={2})
+
+
+def trends_report(board, limit: int = 10) -> str:
+    """지금 화제도 순위. 두 곳 이상이 다룬 묶음만 보인다."""
+    rows = []
+    for rank, t in enumerate((t for t in board.trends if t.outlets >= 2), 1):
+        if rank > limit:
+            break
+        note = []
+        if t.simultaneous:
+            note.append(f"동시 공개 {t.simultaneous}곳")
+        if t.photo_only:
+            note.append(f"사진만 {t.photo_only}곳")
+        if t.first_at > board.at - 3600:
+            note.append("새 묶음")
+        rows.append([str(rank), "★" if t.is_issue else "", f"{t.heat:.1f}", f"{t.sources}/{t.outlets}",
+                     str(t.new_outlets), fmt_kst(t.first_at, "%H:%M"), _truncate(t.title, 44),
+                     _truncate(", ".join(t.outlet_names), 30), " ".join(note)])
+    head = (f"지금 뜨는 묶음 ({fmt_kst(board.at, '%Y-%m-%d %H:%M')} KST)\n"
+            f"최근 1시간 기사를 낸 언론사 {board.active_outlets}곳 → 이슈 기준 {board.issue_min}곳 이상 (★)")
+    if not rows:
+        return head + "\n\n두 곳 이상이 다룬 묶음이 없습니다."
+    return head + "\n\n" + table(
+        ["순위", "이슈", "화제도", "출처/언론사", "새로", "첫 기사", "대표 제목", "최근 1시간 언론사", "비고"],
+        rows, right={0, 2, 3, 4},
+    )
+
+
+def issues_report(conn: sqlite3.Connection, now: int, hours: int = 24) -> str:
+    """run이 남긴 판정 기록으로 본 이슈 이력: 언제 처음 이슈로 잡혔고 얼마나 갔는가.
+    기록을 시작한 첫 판정에서 이미 이슈였다면 언제 이슈가 됐는지 모르므로 걸린 시간을 비운다."""
+    rows = []
+    started = conn.execute("SELECT MIN(at) FROM trend_snapshots").fetchone()[0]
+    for r in conn.execute(
+        """SELECT p.story_id, s.title, s.first_at, MIN(p.at) AS flagged, MAX(p.at) AS last_flagged,
+                  MAX(p.sources) AS peak, COUNT(*) AS snaps
+           FROM trend_snapshots p JOIN stories s ON s.id = p.story_id
+           WHERE p.is_issue = 1 AND p.at >= ?
+           GROUP BY p.story_id ORDER BY flagged DESC""",
+        (now - hours * 3600,),
+    ):
+        took = "기록 전" if r["flagged"] == started else f"{max(0, r['flagged'] - r['first_at']) // 60}분"
+        rows.append([str(r["story_id"]), fmt_kst(r["first_at"], "%m-%d %H:%M"), fmt_kst(r["flagged"], "%H:%M"),
+                     took, fmt_kst(r["last_flagged"], "%H:%M"), str(r["peak"]), _truncate(r["title"], 50)])
+    head = f"이슈 이력 (최근 {hours}시간, {fmt_kst(now, '%Y-%m-%d %H:%M')} KST)"
+    if not rows:
+        return head + "\n\n기록된 이슈가 없습니다. `run`이 5분마다, 그리고 새 이슈가 생길 때 판정을 남깁니다."
+    return head + "\n\n" + table(
+        ["번호", "첫 기사", "이슈 판정", "걸린 시간", "마지막 판정", "최대 출처", "대표 제목"], rows, right={0, 3, 5},
+    )

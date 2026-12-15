@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .config import Feed
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS feeds (
@@ -135,7 +135,28 @@ def _migrate_v2(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE fetch_log ADD COLUMN excluded INTEGER")
 
 
-MIGRATIONS = {2: _migrate_v2}
+def _migrate_v3(conn: sqlite3.Connection) -> None:
+    """이슈 판정 기록(3단계). 5분마다와 새 이슈가 생길 때 화제도 상위 묶음과 이슈인 묶음을 남긴다."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS trend_snapshots (
+            at             INTEGER NOT NULL,   -- 판정 시각
+            story_id       INTEGER NOT NULL,   -- 묶음이 합쳐지면 남은 묶음 번호로 옮긴다
+            rank           INTEGER NOT NULL,   -- 화제도 순위
+            heat           REAL NOT NULL,
+            outlets        INTEGER NOT NULL,   -- 최근 창 안 언론사 수
+            sources        INTEGER NOT NULL,   -- 동시 공개한 언론사들을 하나로 센 수 (이슈 판정 기준)
+            new_outlets    INTEGER NOT NULL,   -- 그중 창 안에서 처음 다룬 언론사 수
+            articles       INTEGER NOT NULL,
+            is_issue       INTEGER NOT NULL,
+            active_outlets INTEGER NOT NULL,   -- 그때 창 안에 기사를 낸 언론사 수
+            issue_min      INTEGER NOT NULL,   -- 그때의 이슈 기준 언론사 수
+            PRIMARY KEY (at, story_id)
+        ) WITHOUT ROWID"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_story ON trend_snapshots(story_id, at)")
+
+
+MIGRATIONS = {2: _migrate_v2, 3: _migrate_v3}
 
 
 def connect(path: str | Path) -> sqlite3.Connection:

@@ -110,6 +110,7 @@ def prune(conn: sqlite3.Connection, settings: Settings, now: int, *, dry_run: bo
         days = rollup_closed_days(conn, now)
         n_articles = conn.execute("DELETE FROM articles WHERE first_seen_at < ?", (article_cutoff,)).rowcount
         n_logs = conn.execute("DELETE FROM fetch_log WHERE fetched_at < ?", (log_cutoff,)).rowcount
+        conn.execute("DELETE FROM trend_snapshots WHERE at < ?", (article_cutoff,))
         if n_articles:
             refresh_after_prune(conn)
     return PruneResult(days, n_articles, n_logs, article_cutoff, dry_run=False)

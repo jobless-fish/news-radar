@@ -49,6 +49,11 @@ class Settings:
     # 같은 사건 묶기: 묶음 중심과의 제목 유사도 기준값, 묶음이 새 기사를 받는 시간
     story_threshold: float = 0.35
     story_window_s: int = 86400
+    # 이슈 감지: 최근 창에 기사를 낸 언론사 중 이 비율 이상(최소 issue_min_outlets곳)이 다룬 묶음
+    issue_window_s: int = 3600
+    issue_min_outlets: int = 3
+    issue_share: float = 0.3
+    heat_half_life_s: int = 1800
 
 
 @dataclass(frozen=True)
@@ -99,6 +104,10 @@ def parse_config(data: dict) -> Config:
         feeds.append(feed)
     if not 0 < settings.story_threshold <= 1:
         raise ConfigError("story_threshold는 0보다 크고 1 이하입니다")
+    if not 0 < settings.issue_share <= 1:
+        raise ConfigError("issue_share는 0보다 크고 1 이하입니다")
+    if settings.issue_min_outlets < 2:
+        raise ConfigError("issue_min_outlets는 2 이상입니다")
     if settings.min_interval_s > settings.max_interval_s:
         raise ConfigError("min_interval_s가 max_interval_s보다 큽니다")
     return Config(settings=settings, feeds=tuple(feeds))
