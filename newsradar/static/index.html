@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>news-radar · 지금 뜨는 이슈</title>
+<title>NewsRom : ANDI · 개요</title>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
@@ -14,9 +14,9 @@
   <!-- 왼쪽 메뉴 (휴대폰에서는 위쪽 막대) -->
   <aside class="side" aria-label="메뉴">
     <div class="brand">
-      <a class="brand-link" id="brand-link" data-view="overview" href="./" title="한눈에 보기로">
+      <a class="brand-link" id="brand-link" data-view="overview" href="./" title="개요로">
         <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.2-6.2"/><circle class="fill" cx="12" cy="12" r="1.4"/></svg>
-        <span class="brand-name">news-radar</span>
+        <span class="brand-name">NewsRom<span class="brand-sep"> : </span>ANDI</span>
       </a>
       <button type="button" id="theme" class="icon-btn" aria-label="화면 색 바꾸기">자동</button>
     </div>
@@ -40,6 +40,7 @@
     </nav>
     <div class="side-foot">
       <p>제목·링크·시각과 언론사가 붙인 분류 이름만 저장합니다.</p>
+      <p class="credit">앤디 3D 모델 <a href="https://sketchfab.com/3d-models/cute-robot-6aadb75f596742ada2814ad4593f0032">“cute robot”</a> © <a href="https://sketchfab.com/victory_mirosya">victory_mirosya</a> · <a href="http://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
       <a href="https://github.com/jobless-fish/news-radar">소스 코드</a>
     </div>
   </aside>
@@ -47,7 +48,13 @@
   <div class="main-col">
     <header class="page-head">
       <div class="page-titles">
-        <h1 id="page-title">한눈에 보기</h1>
+        <div class="title-line">
+          <h1 id="page-title">개요</h1>
+          <div class="now-hot" id="now-hot" hidden>
+            <a class="now-btn" id="now-btn" data-go="hot" title="HOT 이슈 화면으로"><span class="now-dot" aria-hidden="true"></span>NOW HOT</a>
+            <p class="flip" id="now-flip" aria-hidden="true"></p>
+          </div>
+        </div>
         <p class="mobile-asof" id="mobile-asof"></p>
       </div>
       <section class="filters" aria-label="보기 설정">
@@ -77,12 +84,33 @@
       <section class="view" id="view-overview" data-view="overview">
         <div class="kpis" id="kpis" aria-label="요약"></div>
         <div class="ov-grid" id="ov-grid">
-          <section class="card primary" id="ov-brief-card" aria-labelledby="ov-brief-title" hidden>
+          <!-- 앤디(ANDI)의 브리핑 무대: 3D 앵커 봇이 위쪽 NOW HOT에서 넘어가는 줄을 말풍선으로 읽어 준다 -->
+          <section class="card primary andi-card" id="ov-brief-card" aria-labelledby="ov-brief-title" hidden>
             <div class="card-head">
-              <h2 id="ov-brief-title">지금 브리핑 <span class="ai-badge" title="AI가 기사 제목만 보고 쓴 문장">AI</span></h2>
+              <h2 id="ov-brief-title">ANDI 브리핑 <span class="ai-badge" title="AI가 기사 제목만 보고 쓴 문장">AI</span></h2>
               <p class="sub" id="ov-brief-sub"></p>
+              <details class="pop andi-all" id="andi-all" hidden>
+                <summary class="more">전체 보기</summary>
+                <div class="pop-panel">
+                  <p class="pop-title" id="andi-all-title">지금 브리핑</p>
+                  <div id="ov-brief"></div>
+                  <p class="credit">3D 모델: <a href="https://sketchfab.com/3d-models/cute-robot-6aadb75f596742ada2814ad4593f0032">“cute robot”</a> by <a href="https://sketchfab.com/victory_mirosya">victory_mirosya</a>, <a href="http://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. 헤드셋·넥타이·얼굴 화면은 덧붙였습니다.</p>
+                </div>
+              </details>
             </div>
-            <div id="ov-brief"></div>
+            <div class="andi">
+              <div class="andi-stage" id="andi-stage" title="앤디를 누르면 인사합니다" aria-hidden="true"><div class="andi-poster"></div></div>
+              <div class="andi-talk">
+                <p class="andi-name"><b>앤디</b>AI 뉴스 데스크</p>
+                <div class="andi-bubble" id="andi-bubble" aria-hidden="true"></div>
+                <p class="sr-only" id="andi-sr"></p>
+                <div class="andi-ctrl" id="andi-ctrl" hidden>
+                  <button type="button" class="seg" id="andi-prev" aria-label="앞 줄">‹</button>
+                  <span class="andi-count" id="andi-count"></span>
+                  <button type="button" class="seg" id="andi-next" aria-label="다음 줄">›</button>
+                </div>
+              </div>
+            </div>
           </section>
           <section class="card" aria-labelledby="ov-hot-title">
             <div class="card-head">
@@ -195,6 +223,7 @@
       <p id="static-note" hidden>이 페이지는 GitHub Actions가 정해진 간격으로 수집·판정과 AI 요약을 돌려 만든 정적 데모입니다.
       지난 시각 보기는 <code>news-radar serve</code>에서 쓸 수 있습니다.
       재배포 금지 고지가 있는 언론사(연합뉴스)의 기사 제목은 싣지 않고 원문 링크만 남깁니다.</p>
+      <p class="credit">AI 브리핑 앵커 앤디(ANDI)의 3D 모델은 <a href="https://sketchfab.com/3d-models/cute-robot-6aadb75f596742ada2814ad4593f0032">“cute robot”</a> by <a href="https://sketchfab.com/victory_mirosya">victory_mirosya</a>, <a href="http://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 작품을 바탕으로 헤드셋·넥타이·얼굴 화면을 덧붙인 것입니다.</p>
     </details>
   </div>
   <div id="tip" class="tip" role="tooltip" hidden></div>

@@ -328,6 +328,19 @@ def test_server_serves_page_with_strict_headers(server):
         assert status == 200 and headers["Content-Type"].startswith(ctype)
 
 
+def test_server_serves_andi_files(server):
+    # 앤디(3D 앵커 봇): three.js 묶음, 모델, 테마별 대체 그림, 저작자 표시
+    for path, ctype in (("/andi/andi.js", "text/javascript"), ("/andi/andi.glb", "model/gltf-binary"),
+                        ("/andi/andi-light.webp", "image/webp"), ("/andi/andi-dark.webp", "image/webp")):
+        status, headers, body = get(server + path)
+        assert status == 200 and headers["Content-Type"].startswith(ctype) and body
+    status, _, body = get(server + "/andi/andi.glb")
+    assert body[:4] == b"glTF"
+    status, _, body = get(server + "/andi/CREDITS.txt")
+    assert status == 200 and b"victory_mirosya" in body and b"CC-BY-4.0" in body
+    assert get(server + "/andi/../web.py")[0] == 404  # 목록에 없는 파일은 내주지 않는다
+
+
 def test_server_api(server):
     status, headers, body = get(server + "/api/overview?hours=3")
     assert status == 200 and headers["Cache-Control"] == "no-store"

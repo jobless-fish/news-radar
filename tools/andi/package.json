@@ -1,0 +1,14 @@
+{
+  "name": "newsradar-andi",
+  "private": true,
+  "description": "지금 브리핑 칸의 3D 앵커 봇 ANDI. three.js와 함께 한 파일(newsradar/static/andi/andi.js)로 묶는다",
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild src/andi.js --bundle --format=esm --minify --target=es2020 --legal-comments=eof --outfile=../../newsradar/static/andi/andi.js",
+    "poster": "node poster.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
+}

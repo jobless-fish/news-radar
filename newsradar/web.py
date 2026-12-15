@@ -31,6 +31,12 @@ STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    # 앤디(3D 앵커 봇): 개요의 브리핑 무대가 보일 때 따로 받는다
+    "/andi/andi.js": ("andi/andi.js", "text/javascript; charset=utf-8"),
+    "/andi/andi.glb": ("andi/andi.glb", "model/gltf-binary"),
+    "/andi/andi-light.webp": ("andi/andi-light.webp", "image/webp"),
+    "/andi/andi-dark.webp": ("andi/andi-dark.webp", "image/webp"),
+    "/andi/CREDITS.txt": ("andi/CREDITS.txt", "text/plain; charset=utf-8"),
 }
 SECURITY_HEADERS = {
     # 기사 제목은 피드에서 온 남의 글이다. 화면은 textContent로만 넣고, 스크립트는 우리 파일만 허용한다
@@ -72,7 +78,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             if url.path in STATIC_FILES:
                 name, ctype = STATIC_FILES[url.path]
-                body = resources.files("newsradar").joinpath("static", name).read_bytes()
+                body = resources.files("newsradar").joinpath("static", *name.split("/")).read_bytes()
                 self._send(HTTPStatus.OK, body, ctype, cache="no-cache")
             elif url.path == "/api/overview":
                 query = parse_qs(url.query)

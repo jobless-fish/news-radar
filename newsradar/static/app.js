@@ -1,4 +1,5 @@
-// news-radar 대시보드. 외부 라이브러리 없이 표와 SVG를 직접 그린다.
+// news-radar 대시보드(화면 이름 NewsRom : ANDI). 외부 라이브러리 없이 표와 SVG를 직접 그린다.
+// 개요의 AI 브리핑 앵커 앤디(3D)만 andi/andi.js(three.js 포함)를 무대가 보일 때 따로 받는다.
 // 기사 제목·링크·오류 문구는 밖에서 온 데이터라 textContent로만 넣고, 링크는 서버가 거른 http/https만 쓴다.
 // 화면은 왼쪽 메뉴로 고른다: 개요(한 화면에 전체 흐름), HOT 이슈, 카테고리 HOT, 이슈 흐름, 언론사별 보도, 수집 상태.
 
@@ -24,7 +25,7 @@ const hotDetail = $("hot-detail");
 const hotStory = $("hot-story");
 
 const VIEWS = {
-  overview: { title: "한눈에 보기" },
+  overview: { title: "개요" },
   hot: { title: "HOT 이슈" },
   category: { title: "카테고리 HOT" },
   flow: { title: "이슈 흐름" },
@@ -336,11 +337,12 @@ function renderAll() {
 
 function renderChrome() {
   const v = VIEWS[state.view];
-  document.title = `news-radar · ${v.title}`;
+  document.title = `NewsRom : ANDI · ${v.title}`;
   $("page-title").textContent = v.title;
   for (const sec of document.querySelectorAll(".view")) sec.hidden = sec.dataset.view !== state.view;
   $("foot").hidden = state.view === "overview"; // 개요는 한 화면에 들어오게: 판정 규칙은 '지금 이슈' 칸에 마우스를 올리면 보인다
-  $("brand-link").href = hashFor({ view: "overview" }); // 이름·로고는 언제나 한눈에 보기로
+  $("brand-link").href = hashFor({ view: "overview" }); // 이름·로고는 언제나 개요로
+  $("now-hot").hidden = state.view !== "overview" || !state.data;
   for (const a of document.querySelectorAll("#nav a[data-view]")) {
     a.href = hashFor({ view: a.dataset.view });
     if (a.dataset.view === state.view) a.setAttribute("aria-current", "page");
@@ -515,22 +517,226 @@ function renderKpis() {
 }
 
 /* AI 브리핑: AI를 한 번이라도 돌린 DB에서만 보인다 */
+/* ---------- 앤디(ANDI) 브리핑 무대와 머리말 NOW HOT ----------
+   대본은 인사 → 브리핑 줄 하나씩 → 맺음. 머리말(NOW HOT)은 같은 줄을 한 줄씩 넘기고(플립), 앤디는 말풍선으로 읽는다.
+   브리핑이 없으면 머리말은 HOT 이슈 제목을 넘긴다. 마우스를 올리거나 전체 보기를 열면 멈춘다.
+   3D 앤디(andi/andi.js, three.js 포함)는 무대가 보일 때 쉬는 틈에 받는다. 못 받으면 같은 모습의 그림을 그대로 둔다. */
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
+const desk = {
+  key: "", flipKey: "",
+  script: [], // [{ say, flip: 줄 번호 | null, sec }]
+  flips: [], // [{ n, text }]
+  brief: false, mood: null,
+  i: 0, f: 0, elapsed: 0, due: 6,
+  hover: false, typer: 0,
+  ctl: null, loading: false, failed: false,
+};
+const sayTime = (text) => Math.min(11, Math.max(4.5, 2 + text.length * 0.075)); // 읽는 데 드는 시간(초)
+
 function renderBrief() {
-  const ai = state.data.ai;
-  const card = $("ov-brief-card");
+  const d = state.data;
+  const ai = d.ai;
   const show = Boolean(ai && ai.seen);
-  card.hidden = !show;
+  $("ov-brief-card").hidden = !show;
   $("ov-grid").classList.toggle("no-brief", !show);
-  if (!show) return;
-  const b = ai.briefing;
-  const excluded = ai.excluded_outlets.length ? `, ${ai.excluded_outlets.join("·")} 제외` : "";
-  if (!b) {
-    $("ov-brief-sub").textContent = `기사 제목만 보고 씁니다${excluded}`;
-    $("ov-brief").replaceChildren(h("p", { class: "empty", text: "최근 1시간 안에 만든 브리핑이 없습니다." }));
+  const b = show ? ai.briefing : null;
+  const issueMin = d.board.issue_min;
+  const winH = d.params.window_s / 3600;
+  const win = winH >= 1 ? `${Math.round(winH)}시간` : `${Math.round(d.params.window_s / 60)}분`;
+  const late = STATIC && Math.floor(Date.now() / 1000) - d.at > staleAfter();
+
+  // 머리말에서 넘길 줄: 브리핑이 있으면 그 줄, 없으면 HOT 이슈 제목(AI 이름이 있으면 그 이름)
+  const top = d.board.rows.slice(0, 5);
+  const flips = b ? b.lines.map((text, i) => ({ n: `${i + 1}/${b.lines.length}`, text }))
+    : top.length ? top.map((r, i) => ({ n: `${i + 1}위`, text: labelOf(r.story_id)?.name ?? r.title }))
+    : [{ n: "", text: `지금은 ${issueMin}곳 이상이 함께 다룬 이슈가 없습니다` }];
+  const flipKey = flips.map((x) => x.text).join("\n");
+  if (flipKey !== desk.flipKey) {
+    desk.flipKey = flipKey;
+    desk.flips = flips;
+    desk.f = 0;
+    showFlip(false);
+  }
+  desk.brief = Boolean(b);
+  if (!show) {
+    desk.script = [];
+    desk.key = "";
     return;
   }
-  $("ov-brief-sub").textContent = `${hm(b.created_at)} · 이슈 ${num.format(b.story_ids.length)}개 · ${b.model_name} · 제목만 사용${excluded}`;
-  $("ov-brief").replaceChildren(h("ul", { class: "brief-lines" }, b.lines.map((line) => h("li", { text: line }))));
+
+  const excluded = ai.excluded_outlets.length ? `, ${ai.excluded_outlets.join("·")} 제외` : "";
+  const issues = d.summary.issues;
+  const mood = late ? "late" : b ? "onair" : issues ? "standby" : "quiet";
+  let intro;
+  if (late) {
+    intro = b ? `기사 수집이 늦어지고 있습니다. 마지막으로 받은 ${hm(d.at)} 기준 브리핑을 전해 드립니다.`
+      : "기사 수집이 늦어지고 있습니다. 새 소식이 들어오는 대로 전해 드리겠습니다.";
+  } else if (b) {
+    intro = `안녕하세요, AI 뉴스 데스크 앤디입니다. 최근 ${win} 동안 ${issueMin}곳 이상의 언론사가 함께 다룬 이슈 ` +
+      `${num.format(b.story_ids.length)}건을 전해 드립니다.`;
+  } else if (issues) {
+    intro = `새 브리핑을 준비하고 있습니다. 그동안 위쪽 NOW HOT에서 지금 뜨는 이슈 ${num.format(top.length)}건을 차례로 보여 드립니다.`;
+  } else {
+    intro = `지금은 ${issueMin}곳 이상의 언론사가 함께 다룬 이슈가 없습니다. 새 기사가 모이는 대로 전해 드리겠습니다.`;
+  }
+  const script = [{ say: intro, flip: null }];
+  if (b) {
+    b.lines.forEach((line, i) => script.push({ say: line, flip: i }));
+    script.push({ say: `이상 앤디였습니다. ${hm(b.created_at)}에 기사 제목만 보고 쓴 브리핑입니다.`, flip: null });
+  }
+  for (const it of script) it.sec = sayTime(it.say);
+
+  $("ov-brief-sub").textContent = b
+    ? `${hm(b.created_at)} 작성 · 이슈 ${num.format(b.story_ids.length)}개 · ${b.model_name} · 제목만 사용${excluded}`
+    : `기사 제목만 보고 씁니다${excluded}`;
+  $("andi-sr").textContent = `앤디: ${intro}${b ? " 브리핑 전체는 '전체 보기'에서 읽을 수 있습니다." : ""}`;
+  $("andi-ctrl").hidden = !b;
+  $("andi-all").hidden = !b;
+  if (b) {
+    $("andi-all-title").textContent = `${hm(b.created_at)} 브리핑 · ${b.lines.length}줄`;
+    $("ov-brief").replaceChildren(h("ul", { class: "brief-lines" }, b.lines.map((line) => h("li", { text: line }))));
+  } else {
+    $("andi-all").open = false;
+    $("ov-brief").replaceChildren();
+  }
+
+  const key = `${mood}\n${script.map((x) => x.say).join("\n")}`;
+  if (key !== desk.key) { // 대본이 바뀌었을 때만 처음부터(1분마다 새로 받아도 읽던 자리를 지킨다)
+    const moodChanged = mood !== desk.mood;
+    desk.key = key;
+    desk.script = script;
+    desk.mood = mood;
+    desk.i = moodChanged || desk.i >= script.length ? 0 : desk.i;
+    showScript();
+    if (desk.ctl) desk.ctl.setState(mood);
+  }
+  ensureAndi();
+}
+
+// 머리말: 줄 하나를 위에서 아래로 넘기듯 바꾼다
+function showFlip(animate = true) {
+  const box = $("now-flip");
+  const it = desk.flips[desk.f];
+  const motion = animate && !REDUCED.matches;
+  for (const old of [...box.children]) {
+    if (!motion) { old.remove(); continue; }
+    old.className = "out";
+    setTimeout(() => old.remove(), 400);
+  }
+  if (!it) return;
+  box.title = it.text;
+  box.append(h("span", { class: motion ? "in" : null },
+    it.n ? h("span", { class: "flip-n", text: it.n }) : null, h("span", { class: "flip-t", text: it.text })));
+}
+
+// 말풍선: 대본의 모든 줄을 같은 칸에 숨겨 겹쳐 두어(높이 고정) 지금 줄만 타자 치듯 보인다
+function showScript() {
+  const it = desk.script[desk.i];
+  if (!it) return;
+  clearInterval(desk.typer);
+  const say = h("p", { class: "say" });
+  $("andi-bubble").replaceChildren(...desk.script.map((x) => h("p", { class: "ghost", text: x.say })), say);
+  const lines = desk.script.filter((x) => x.flip != null).length;
+  $("andi-count").textContent = it.flip != null ? `${it.flip + 1}/${lines}` : desk.i === 0 ? "인사" : "끝";
+  desk.elapsed = 0;
+  desk.due = it.sec;
+  if (it.flip != null && desk.brief && desk.f !== it.flip) {
+    desk.f = it.flip;
+    showFlip();
+  }
+  if (desk.ctl) {
+    if (it.flip != null) desk.ctl.look(0.45, -0.9, 0.8); // 넘어간 머리말을 한번 보고 읽는다
+    desk.ctl.talk(REDUCED.matches ? 0 : it.say.length / 32 + 0.4);
+  }
+  if (REDUCED.matches) {
+    say.textContent = it.say;
+    return;
+  }
+  const text = document.createTextNode("");
+  say.append(text, h("span", { class: "caret" }));
+  let n = 0;
+  desk.typer = setInterval(() => {
+    n += 2;
+    text.data = it.say.slice(0, n);
+    if (n >= it.say.length) {
+      clearInterval(desk.typer);
+      say.lastChild.remove();
+    }
+  }, 60);
+}
+
+// 저절로 넘기기: 개요를 보고 있고, 마우스가 무대·머리말 위에 없고, 전체 보기를 닫았을 때만 시간이 간다
+function deskActive() {
+  return state.data && state.view === "overview" && !document.hidden && !desk.hover && !$("andi-all").open
+    && !REDUCED.matches;
+}
+function deskTick() {
+  if (!deskActive()) return;
+  desk.elapsed += 0.25;
+  if (desk.elapsed < desk.due) return;
+  if (desk.script.length > 1) {
+    desk.i = (desk.i + 1) % desk.script.length;
+    showScript();
+  } else {
+    desk.elapsed = 0;
+    desk.due = 5;
+  }
+  if (!desk.brief && desk.flips.length > 1) {
+    desk.f = (desk.f + 1) % desk.flips.length;
+    showFlip();
+  }
+}
+function deskStep(dir) {
+  const n = desk.script.length;
+  if (n < 2) return;
+  desk.i = (desk.i + dir + n) % n;
+  showScript();
+  desk.due += 6; // 직접 넘겼으면 조금 더 오래 둔다
+}
+
+function ensureAndi() {
+  if (desk.ctl || desk.loading || desk.failed) return;
+  const conn = navigator.connection;
+  if (conn && (conn.saveData || /2g/.test(conn.effectiveType || ""))) { // 데이터 절약: 그림만
+    desk.failed = true;
+    return;
+  }
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) throw new Error("WebGL2 없음");
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  } catch {
+    desk.failed = true;
+    return;
+  }
+  desk.loading = true;
+  const start = () => import("./andi/andi.js")
+    .then((m) => m.mount($("andi-stage"), { src: new URL("andi/andi.glb", import.meta.url).href }))
+    .then((ctl) => {
+      desk.ctl = ctl;
+      desk.loading = false;
+      if (desk.mood) ctl.setState(desk.mood);
+    })
+    .catch(() => { // 3D를 못 띄우면 같은 모습의 그림을 그대로 둔다
+      desk.loading = false;
+      desk.failed = true;
+    });
+  if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 2000 });
+  else setTimeout(start, 300);
+}
+
+function setupDesk() {
+  const card = $("ov-brief-card");
+  const hold = (on) => () => { desk.hover = on; };
+  for (const el of [card, $("now-flip")]) {
+    el.addEventListener("mouseenter", hold(true));
+    el.addEventListener("mouseleave", hold(false));
+  }
+  card.addEventListener("focusin", hold(true));
+  card.addEventListener("focusout", (e) => { if (!card.contains(e.relatedTarget)) desk.hover = false; });
+  $("andi-prev").addEventListener("click", () => deskStep(-1));
+  $("andi-next").addEventListener("click", () => deskStep(1));
+  setInterval(deskTick, 250);
 }
 
 /* 카테고리 HOT 막대: 화제도 비중 */
@@ -1445,6 +1651,7 @@ function setupControls() {
     });
   }
   setupTheme();
+  setupDesk();
   let frame = 0;
   let lastW = 0;
   new ResizeObserver((entries) => {

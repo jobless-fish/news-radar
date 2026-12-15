@@ -80,6 +80,7 @@ def export_site(conn: sqlite3.Connection, out: Path, at: int, params: TrendParam
     (out / "index.html").write_text(page_html(cadence_s, ai_interval_s, live), encoding="utf-8")
     for name in ("app.js", "style.css"):
         shutil.copyfile(STATIC_DIR / name, out / name)
+    shutil.copytree(STATIC_DIR / "andi", out / "andi")  # 앤디 3D(three.js 묶음, 모델, 대체 그림, 저작자 표시)
     (out / ".nojekyll").write_text("")  # 밑줄로 시작하는 파일도 그대로 내보내게
     return {**meta, "bytes": size}
 

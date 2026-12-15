@@ -38,6 +38,11 @@
   --seq-6: #183a61;
   --scroll-thumb: #cfcfcf;
   --scroll-thumb-hover: #a8a8a8;
+  /* 앤디(3D 앵커 봇): 진주빛 몸통, 남색 넥타이, 먹색 헤드셋, 옅은 파랑 LED. 3D 코드가 이 값을 읽어 칠한다 */
+  --andi-body: #dbe5f1; --andi-trim: #2f3a48; --andi-tie: #285388; --andi-screen: #0e1520;
+  --andi-led: #9fd0ff; --andi-glow: #5f9ee8; --andi-rim: #c9dcf5; --andi-ground: #9aa6b5; --andi-light: 1;
+  --andi-shadow: #1c2a3d; --andi-shadow-a: 0.2; --andi-spot: #edf4fd;
+  --andi-poster: url("andi/andi-light.webp");
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -74,6 +79,10 @@
     --seq-6: #acd4ff;
     --scroll-thumb: #474747;
     --scroll-thumb-hover: #666666;
+    --andi-body: #a9b9cc; --andi-trim: #39424f; --andi-tie: #4e7fb8; --andi-screen: #0a0f16;
+    --andi-led: #acd4ff; --andi-glow: #83b2ed; --andi-rim: #83b2ed; --andi-ground: #3a4350; --andi-light: 0.85;
+    --andi-shadow: #000000; --andi-shadow-a: 0.45; --andi-spot: #202b38;
+    --andi-poster: url("andi/andi-dark.webp");
   }
 }
 :root[data-theme="dark"] .viz-root {
@@ -110,6 +119,10 @@
   --seq-6: #acd4ff;
   --scroll-thumb: #474747;
   --scroll-thumb-hover: #666666;
+  --andi-body: #a9b9cc; --andi-trim: #39424f; --andi-tie: #4e7fb8; --andi-screen: #0a0f16;
+  --andi-led: #acd4ff; --andi-glow: #83b2ed; --andi-rim: #83b2ed; --andi-ground: #3a4350; --andi-light: 0.85;
+  --andi-shadow: #000000; --andi-shadow-a: 0.45; --andi-spot: #202b38;
+  --andi-poster: url("andi/andi-dark.webp");
 }
 
 * { box-sizing: border-box; }
@@ -157,7 +170,7 @@ code { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--surface-1);
   border-right: 1px solid var(--border); padding: 18px 12px 14px; display: flex; flex-direction: column; gap: 14px; z-index: 5; }
 .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px; }
-.brand-name { font-weight: 800; font-size: 19px; letter-spacing: -0.03em; }
+.brand-name { font-weight: 800; font-size: 15.5px; letter-spacing: -0.03em; white-space: nowrap; }
 .brand-link { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; border-radius: 6px;
   min-width: 0; }
 .brand-link:hover .brand-name { color: var(--accent-ink); }
@@ -199,6 +212,28 @@ code { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 24px; flex-wrap: wrap;
   padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
 .page-head h1 { font-size: clamp(22px, 2.6vw, 28px); line-height: 1.25; letter-spacing: -0.025em; font-weight: 700; }
+/* 개요 머리말: 제목 옆 NOW HOT 버튼과 한 줄씩 넘어가는(플립) 브리핑 */
+.page-titles { flex: 1 1 360px; min-width: 0; }
+.title-line { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.title-line h1 { flex: none; }
+.now-hot { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.now-hot[hidden] { display: none; }
+.now-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px 4px 9px; border-radius: 999px;
+  background: var(--accent); color: var(--surface-1); font-size: 12px; font-weight: 800; letter-spacing: 0.06em; line-height: 1.25;
+  text-decoration: none; white-space: nowrap; cursor: pointer; }
+.now-btn:hover { background: var(--accent-ink); }
+.now-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: now-pulse 1.8s ease-in-out infinite; }
+@keyframes now-pulse { 50% { opacity: 0.3; } }
+.flip { position: relative; flex: 1 1 auto; min-width: 0; height: 26px; margin: 0; perspective: 420px; font-size: 15px;
+  font-weight: 600; color: var(--text-primary); }
+.flip > span { position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap;
+  transform-origin: 50% 50% -13px; backface-visibility: hidden; }
+.flip .flip-n { flex: none; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.flip .flip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flip > span.in { animation: flip-in 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+.flip > span.out { animation: flip-out 0.32s ease-in both; }
+@keyframes flip-in { from { transform: rotateX(-92deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes flip-out { to { transform: rotateX(92deg); opacity: 0; } }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .filter-label { color: var(--text-secondary); white-space: nowrap; }
@@ -233,7 +268,7 @@ body.loading main { opacity: 0.55; }
 .card-head { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; margin-bottom: 12px; }
 .card-head h2 { font-size: 16.5px; font-weight: 700; letter-spacing: -0.015em; }
 .card-head .sub { grid-column: 1; font-size: 13px; color: var(--text-secondary); }
-.card-head > .more, .card-head > .btn { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
+.card-head > .more, .card-head > .btn, .card-head > .pop { grid-column: 2; grid-row: 1 / span 2; align-self: start; }
 .more { font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap; }
 .more::after { content: " →"; }
 .more:hover { text-decoration: underline; }
@@ -497,6 +532,53 @@ svg .coverage { stroke: var(--axis); stroke-width: 1; }
 .brief-lines li::before { content: ""; position: absolute; left: 3px; top: 0.72em; width: 6px; height: 6px; border-radius: 50%;
   background: var(--accent); }
 #ov-brief .empty { padding: 8px 0; text-align: left; }
+
+/* ---- 앤디(ANDI) 브리핑 무대: 왼쪽에 3D 앵커 봇, 오른쪽에 말풍선 ---- */
+.andi-card { position: relative; display: flex; flex-direction: column; container-type: inline-size; }
+.andi-card > .card-head { flex: none; }
+.andi { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(112px, 42%) minmax(0, 1fr); gap: 10px 12px; }
+.andi-stage { position: relative; min-height: 176px; border-radius: 8px; overflow: hidden; cursor: pointer;
+  background: radial-gradient(closest-side at 50% 46%, var(--andi-spot), transparent); }
+.andi-poster { position: absolute; inset: 0; background: var(--andi-poster) center / contain no-repeat; transition: opacity 0.45s; }
+.andi-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.45s; }
+.andi-stage.is-live .andi-canvas { opacity: 1; }
+.andi-stage.is-live .andi-poster { opacity: 0; }
+.andi-talk { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+.andi-name { flex: none; font-size: 12.5px; color: var(--text-secondary); }
+.andi-name b { color: var(--text-primary); margin-right: 6px; }
+/* 말풍선: 줄마다 높이가 달라도 칸이 출렁이지 않게, 모든 줄을 같은 칸에 겹쳐 두고 지금 줄만 보인다 */
+.andi-bubble { position: relative; flex: 1 1 auto; display: grid; align-content: start; min-height: 5.6em; padding: 10px 12px;
+  border-radius: 10px; background: var(--andi-spot); border: 1px solid var(--accent-line); font-size: 14px; line-height: 1.55;
+  color: var(--text-primary); }
+.andi-bubble::before { content: ""; position: absolute; left: -6px; top: 18px; width: 10px; height: 10px;
+  background: var(--andi-spot); border-left: 1px solid var(--accent-line); border-bottom: 1px solid var(--accent-line);
+  transform: rotate(45deg); }
+.andi-bubble > p { grid-area: 1 / 1; margin: 0; overflow-wrap: anywhere; }
+.andi-bubble > .ghost { visibility: hidden; }
+.andi-bubble .caret { display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -0.14em;
+  background: var(--accent); animation: caret 0.9s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+.andi-ctrl { flex: none; display: flex; align-items: center; gap: 4px; }
+.andi-ctrl[hidden] { display: none; }
+.andi-ctrl .seg { padding: 1px 9px; border-color: var(--border); background: var(--surface-1); font-size: 16px; line-height: 1.25; }
+.andi-count { min-width: 3em; text-align: center; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.andi-all { position: static; }  /* 펼친 목록은 카드 안을 덮는다(카드 기준 자리) */
+.andi-all > summary { cursor: pointer; }
+.andi-all .pop-panel { left: 8px; right: 8px; top: 8px; bottom: 8px; width: auto; max-height: none; }
+.andi-all .brief-lines { margin-top: 8px; padding-left: 0; }
+.credit { font-size: 11.5px; color: var(--text-3); }
+.credit a { color: inherit; }
+.andi-all .credit { margin-top: 10px; }
+.brand-sep { color: var(--text-3); font-weight: 600; }
+@container (max-width: 300px) {  /* 좁은 카드(세 칸 배치의 1100px 언저리): 무대와 글자를 조금 줄인다 */
+  .andi { grid-template-columns: 100px minmax(0, 1fr); gap: 8px 10px; }
+  .andi-stage { min-height: 160px; }
+  .andi-bubble { font-size: 13px; line-height: 1.5; padding: 8px 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flip > span, .now-dot, .andi-bubble .caret { animation: none !important; }
+  .andi-poster, .andi-canvas { transition: none; }
+}
 details.list { margin-top: 10px; }
 details.list summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 

@@ -60,6 +60,8 @@ def test_run_once_then_export(make_rig, tmp_path):
     assert '<meta name="newsradar-static" content="900">' in html
     assert "Content-Security-Policy" in html and 'src="app.js"' in html
     assert (out / "app.js").exists() and (out / "style.css").exists() and (out / ".nojekyll").exists()
+    for name in ("andi.js", "andi.glb", "andi-light.webp", "andi-dark.webp", "CREDITS.txt"):
+        assert (out / "andi" / name).stat().st_size > 0
     ov = json.loads((out / "data" / "overview-6.json").read_text(encoding="utf-8"))
     assert ov["ai"]["labels"][str(sid)]["name"]
     story = json.loads((out / "data" / "story" / f"{sid}.json").read_text(encoding="utf-8"))

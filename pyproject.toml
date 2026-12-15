@@ -24,7 +24,7 @@ build-backend = "setuptools.build_meta"
 include = ["newsradar*"]
 
 [tool.setuptools.package-data]
-newsradar = ["static/*"]
+newsradar = ["static/*", "static/andi/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
