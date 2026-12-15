@@ -2,6 +2,7 @@
 
 import itertools
 import json
+from concurrent.futures import Future
 from types import SimpleNamespace
 
 import pytest
@@ -221,6 +222,61 @@ def test_tick_labels_issue_then_briefs(conn):
     # 같은 입력으로는 다시 묻지 않는다
     assert lab.tick(conn, NOW + 60, compute_trends(conn, NOW + 60)) == []
     assert len(client.requests) == 2
+
+
+def test_ai_interval_waits_between_rounds(conn):
+    """수집·판정은 그대로 돌아도, AI는 마지막 호출 뒤 interval_s가 지나야 다시 부른다."""
+    with conn:
+        issue_story(conn)
+    client = FakeClient()
+    lab = labeler(client, interval_s=900, brief_gap_s=0)
+    lab.tick(conn, NOW, compute_trends(conn, NOW))
+    assert len(client.requests) == 2  # 첫 차례: 요약 + 브리핑
+    with conn:
+        late = issue_story(conn, at=NOW + 100, title="광화문 집회")
+    assert lab.tick(conn, NOW + 300, compute_trends(conn, NOW + 300)) == []
+    assert lab.tick(conn, NOW + 899, compute_trends(conn, NOW + 899)) == []
+    assert len(client.requests) == 2  # 새 이슈가 생겨도 주기 전에는 부르지 않는다
+    notes = lab.tick(conn, NOW + 900, compute_trends(conn, NOW + 900))
+    assert notes[0] == f"AI 요약: [{late}] 한강 다리 통제 (제목 4건)" and notes[-1].startswith("AI 브리핑")
+
+
+class DeferredPool:
+    """run처럼 스레드에서 도는 호출: 제출한 뒤 다음 tick 전에 끝난다."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, fn, *args):
+        fut = Future()
+        self.jobs.append((fut, fn, args))
+        return fut
+
+    def finish(self):
+        for fut, fn, args in self.jobs:
+            if not fut.done():
+                fut.set_result(fn(*args))
+
+    def shutdown(self, wait=True):
+        pass
+
+
+def test_ai_interval_round_finishes_brief_across_ticks(conn):
+    """스레드 실행에서는 요약 저장과 브리핑이 다른 tick에 일어난다. 연 차례는 브리핑까지 마친다."""
+    with conn:
+        issue_story(conn)
+    client = FakeClient()
+    lab = Labeler(Summarizer(AIParams(interval_s=900, brief_gap_s=0), client=client))
+    lab.pool.shutdown()
+    lab.pool = DeferredPool()
+    lab.tick(conn, NOW, compute_trends(conn, NOW))          # 요약 제출
+    lab.pool.finish()
+    lab.tick(conn, NOW + 60, compute_trends(conn, NOW + 60))    # 요약 저장(60초 전 호출) → 브리핑 제출
+    lab.pool.finish()
+    lab.tick(conn, NOW + 120, compute_trends(conn, NOW + 120))  # 브리핑 저장, 차례 닫힘
+    assert [r[0] for r in conn.execute("SELECT created_at FROM story_labels")] == [NOW + 60]
+    assert [r[0] for r in conn.execute("SELECT created_at FROM briefings")] == [NOW + 120]
+    assert not lab.batch_open and not lab.pending
 
 
 def test_relabels_when_titles_grow_up_to_limit(conn):

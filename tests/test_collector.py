@@ -192,3 +192,20 @@ def test_sync_resets_cache_when_url_changes_and_disables_removed_feeds(make_rig)
     rows = {r["id"]: r for r in rig.rows("SELECT id, url, etag, body_hash, enabled FROM feeds")}
     assert rows["a"]["url"].endswith("a2.xml") and rows["a"]["etag"] is None and rows["a"]["body_hash"] is None
     assert rows["b"]["enabled"] == 0
+
+
+def test_section_from_category_tag_or_url(make_rig):
+    rig = make_rig()
+    body = f"""<?xml version="1.0" encoding="utf-8"?>
+    <rss version="2.0"><channel><title>t</title>
+      <item><title>태그 기사</title><link>https://news.example.com/article/1</link>
+        <pubDate>{rfc822(T0 - 60)}</pubDate><category>헤드라인</category><category>사회 일반</category></item>
+      <item><title>주소 기사</title><link>https://news.example.com/economy/2026/12/15/2</link>
+        <pubDate>{rfc822(T0 - 60)}</pubDate></item>
+      <item><title>모르는 기사</title><link>https://news.example.com/article/3</link>
+        <pubDate>{rfc822(T0 - 60)}</pubDate></item>
+    </channel></rss>""".encode()
+    rig.server.set(URL_A, body)
+    rig.collector.collect(force=True)
+    got = {r["title"]: r["section"] for r in rig.rows("SELECT title, section FROM articles")}
+    assert got == {"태그 기사": "사회 일반", "주소 기사": "economy", "모르는 기사": None}

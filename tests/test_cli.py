@@ -30,10 +30,22 @@ def test_bundled_feeds_toml_is_valid():
     ({"settings": {"issue_min_outlets": 1}}, "issue_min_outlets"),
     ({"settings": {"ai_effort": "none"}}, "ai_effort"),
     ({"settings": {"ai_daily_limit": -1}}, "ai_daily_limit"),
+    ({"settings": {"ai_interval_s": -60}}, "ai_interval_s"),
 ])
 def test_config_errors(data, message):
     with pytest.raises(ConfigError, match=message):
         parse_config(data)
+
+
+def test_ai_every_overrides_config_interval():
+    config = parse_config({"settings": {"ai_interval_s": 3600}, "feeds": []})
+    assert cli._ai_params(config).interval_s == 3600
+    assert cli._ai_params(config, every_min=15).interval_s == 900
+    assert cli._ai_params(config, every_min=0).interval_s == 0
+    args = cli.build_parser().parse_args(["run", "--once", "--ai", "--ai-every", "15"])
+    assert args.ai_every == 15
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["run", "--ai-every", "-5"])
 
 
 def test_status_and_prune_on_empty_db(tmp_path, capsys):
@@ -120,7 +132,7 @@ def test_summarize_replays_a_period(tmp_path, capsys, monkeypatch):
                 "늦게 본 제목")
     conn.close()
     client = FakeClient()
-    monkeypatch.setattr(cli, "_make_labeler", lambda config, inline=False: labeler(client, regrow=1))
+    monkeypatch.setattr(cli, "_make_labeler", lambda config, inline=False, every_min=None: labeler(client, regrow=1))
     config = tmp_path / "empty.toml"
     config.write_text("")
     args = ["--config", str(config), "--db", str(db), "summarize", "--from", "2026-12-15 10:30",

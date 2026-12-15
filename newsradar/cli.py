@@ -82,18 +82,26 @@ def _trend_params(config: Config) -> TrendParams:
                        min_outlets=s.issue_min_outlets, share=s.issue_share)
 
 
-def _ai_params(config: Config) -> AIParams:
+def _minutes(text: str) -> int:
+    n = int(text)
+    if n < 0:
+        raise argparse.ArgumentTypeError("0 이상의 분")
+    return n
+
+
+def _ai_params(config: Config, every_min: int | None = None) -> AIParams:
     s = config.settings
-    return AIParams(model=s.ai_model, effort=s.ai_effort, daily_limit=s.ai_daily_limit)
+    interval = s.ai_interval_s if every_min is None else every_min * 60
+    return AIParams(model=s.ai_model, effort=s.ai_effort, daily_limit=s.ai_daily_limit, interval_s=interval)
 
 
-def _make_labeler(config: Config, inline: bool = False) -> Labeler | None:
+def _make_labeler(config: Config, inline: bool = False, every_min: int | None = None) -> Labeler | None:
     try:
         import anthropic  # noqa: F401
     except ImportError:
         log.error("AI 요약에는 anthropic 패키지가 필요합니다: pip install -e \".[ai]\"")
         return None
-    return Labeler(Summarizer(_ai_params(config)), inline=inline)
+    return Labeler(Summarizer(_ai_params(config, every_min)), inline=inline)
 
 
 # 새 기사가 들어와도 묶기는 이 간격보다 자주 하지 않는다 (IDF를 매번 다시 계산하므로)
@@ -141,7 +149,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     fetcher = Fetcher(config.settings)
     if args.once:
         try:
-            labeler = _make_labeler(config, inline=True) if args.ai or config.settings.ai_enabled else None
+            labeler = (_make_labeler(config, inline=True, every_min=args.ai_every)
+                       if args.ai or config.settings.ai_enabled else None)
             return run_once(conn, config, Collector(conn, config, fetcher), labeler)
         finally:
             fetcher.close()
@@ -152,9 +161,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     log.info("수집 시작: 피드 %d개, DB %s", len(collector.enabled_ids()), config.settings.db_path)
     params = _story_params(config)
     watcher = IssueWatcher(_trend_params(config))
-    labeler = _make_labeler(config) if args.ai or config.settings.ai_enabled else None
+    labeler = _make_labeler(config, every_min=args.ai_every) if args.ai or config.settings.ai_enabled else None
     if labeler is not None:
-        log.info("AI 요약 켬: %s, 하루 최대 %d번", labeler.params.model, labeler.params.daily_limit)
+        every = f", {labeler.params.interval_s // 60}분마다" if labeler.params.interval_s else ""
+        log.info("AI 요약 켬: %s, 하루 최대 %d번%s", labeler.params.model, labeler.params.daily_limit, every)
     next_prune = 0.0
     next_cluster = 0.0
     next_snapshot = 0.0
@@ -285,7 +295,7 @@ def cmd_summarize(args: argparse.Namespace) -> int:
     """지금(또는 지난 구간을 step 간격으로 따라가며) 이슈를 AI로 요약한다.
     지난 구간을 줄 때는 그 시각에 알던 제목만 보내고 그 시각에 저장한 것으로 남겨, run이 그때 돌았던 것처럼 채운다."""
     config, conn = _open(args)
-    labeler = _make_labeler(config, inline=True)
+    labeler = _make_labeler(config, inline=True, every_min=0)  # 지난 시각을 다시 돌릴 때는 AI 주기를 쓰지 않는다
     if labeler is None:
         return 2
     params = _trend_params(config)
@@ -313,7 +323,8 @@ def cmd_site(args: argparse.Namespace) -> int:
 
     config, conn = _open(args)
     try:
-        info = export_site(conn, Path(args.out), _parse_at(args.at), _trend_params(config), args.cadence * 60)
+        ai_every = config.settings.ai_interval_s if args.ai_every is None else args.ai_every * 60
+        info = export_site(conn, Path(args.out), _parse_at(args.at), _trend_params(config), args.cadence * 60, ai_every)
     finally:
         conn.close()
     print(f"정적 사이트 {args.out}: {fmt_kst(info['generated_at'], '%m-%d %H:%M')} 기준, "
@@ -345,6 +356,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("run", help="계속 돌면서 피드마다 정해진 주기로 수집")
     p.add_argument("--ai", action="store_true", help="이슈를 Claude로 요약 (설정의 ai_enabled와 같음)")
     p.add_argument("--once", action="store_true", help="한 바퀴만 돌고 끝냄 (정해진 간격으로 부를 때)")
+    p.add_argument("--ai-every", type=_minutes, metavar="분",
+                   help="AI 요약 주기(분). 마지막 호출 뒤 이만큼 지나야 다시 부른다 (설정의 ai_interval_s보다 우선)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("status", help="피드별 수집 상태")
@@ -399,6 +412,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="_site", help="만들 폴더 (있으면 지우고 새로 만듦)")
     p.add_argument("--at", help='기준 시각, KST "YYYY-MM-DD HH:MM" (빼면 지금)')
     p.add_argument("--cadence", type=int, default=15, help="run --once를 부르는 간격(분). 화면 안내와 끊김 판단에 씀")
+    p.add_argument("--ai-every", type=_minutes, metavar="분", help="AI 요약 주기(분). 화면 안내에만 씀")
     p.set_defaults(func=cmd_site)
     return parser
 

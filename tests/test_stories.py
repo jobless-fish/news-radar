@@ -160,11 +160,11 @@ def test_migrates_v1_database(tmp_path):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
     assert conn.execute("SELECT COUNT(*) FROM trend_snapshots").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM story_labels").fetchone()[0] == 0
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(articles)")}
-    assert {"story_id", "story_sim"} <= cols
+    assert {"story_id", "story_sim", "section"} <= cols
     assert "excluded" in {r["name"] for r in conn.execute("PRAGMA table_info(fetch_log)")}
     assert conn.execute("SELECT title FROM articles").fetchone()[0] == "제목"
     conn.close()

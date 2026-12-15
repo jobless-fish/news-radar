@@ -49,6 +49,7 @@ class AIParams:
     daily_limit: int = 300       # 하루(KST) API 호출 상한. 이름·요약과 브리핑을 합쳐 센다
     brief_gap_s: int = 600       # 브리핑은 이슈 요약이 바뀌었을 때, 이 간격 이상 두고 다시 만든다
     brief_max_issues: int = 8
+    interval_s: int = 0          # 마지막 AI 호출 뒤 이만큼 지나야 새로 부른다(0이면 판정마다). 수집 주기와 따로 둔다
     timeout_s: float = 60.0
     workers: int = 2
 
@@ -357,6 +358,14 @@ def plan_brief(conn: sqlite3.Connection, board: TrendBoard, now: int, params: AI
     return BriefJob(now, items, digest)
 
 
+def last_call_at(conn: sqlite3.Connection) -> int | None:
+    """마지막으로 AI를 부른 시각(성공·거절·오류 모두)."""
+    return conn.execute(
+        """SELECT MAX(t) FROM (SELECT MAX(created_at) AS t FROM story_labels
+                              UNION ALL SELECT MAX(created_at) FROM briefings)"""
+    ).fetchone()[0]
+
+
 def calls_today(conn: sqlite3.Connection, now: int) -> int:
     start = kst_day_start(kst_day_index(now))
     return sum(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE created_at >= ?", (start,)).fetchone()[0]
@@ -412,6 +421,7 @@ class Labeler:
     pending: dict[tuple, tuple[Any, Future]] = field(default_factory=dict)
     disabled: str | None = None
     limit_day: int | None = None     # 하루 상한에 닿았다고 이미 알린 날
+    batch_open: bool = False         # interval_s를 쓸 때: 이번 차례의 요약·브리핑이 끝나지 않았다
 
     def __post_init__(self) -> None:
         self.params = self.summarizer.params
@@ -426,6 +436,12 @@ class Labeler:
         notes = self._drain(conn, now)
         if self.disabled or board is None:
             return notes
+        if self.params.interval_s and not self.batch_open:
+            # AI 주기: 마지막 호출 뒤 interval_s가 지나야 새 차례를 연다. 연 차례는 요약 → 브리핑까지 마친다
+            last = last_call_at(conn)
+            if last is not None and now - last < self.params.interval_s:
+                return notes
+            self.batch_open = True
         budget = self.params.daily_limit - calls_today(conn, now) - len(self.pending)
         wanted = False
         for t in board.issues:
@@ -448,6 +464,8 @@ class Labeler:
             elif brief is not None:
                 self.pending[("brief",)] = (brief, self.pool.submit(self.summarizer.brief, brief.items))
         notes += self._drain(conn, now)
+        if not self.pending:
+            self.batch_open = False
         day = kst_day_index(now)
         if wanted and self.limit_day != day:
             self.limit_day = day

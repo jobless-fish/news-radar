@@ -1,7 +1,7 @@
-"""RSS/Atom 본문에서 제목·링크·시각만 꺼낸다.
+"""RSS/Atom 본문에서 제목·링크·시각과 언론사가 붙인 분류 이름만 꺼낸다.
 
 본문(description, content)은 읽어도 저장하지 않는다. 저작권 때문에
-이 프로젝트는 제목, 링크, 시각만 다룬다.
+이 프로젝트는 제목, 링크, 시각(과 분류 이름)만 다룬다.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ class RawItem:
     title: str
     link: str
     published_raw: str | None
+    tags: tuple[str, ...] = ()   # <category> 태그 (언론사가 붙인 분류 이름)
 
 
 def clean_title(raw: str) -> str:
@@ -48,5 +49,7 @@ def parse_feed(body: bytes) -> list[RawItem]:
         if not title or not link:
             continue
         published_raw = entry.get("published") or entry.get("updated") or entry.get("created")
-        items.append(RawItem(title=title, link=link, published_raw=published_raw))
+        tags = tuple(clean_title(t.get("term") or "") for t in entry.get("tags") or [] if isinstance(t, dict))
+        items.append(RawItem(title=title, link=link, published_raw=published_raw,
+                             tags=tuple(t for t in tags if t)))
     return items

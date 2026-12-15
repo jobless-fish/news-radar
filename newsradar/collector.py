@@ -26,6 +26,7 @@ from .config import Config, Feed
 from .db import sync_feeds
 from .fetcher import Fetcher, FetchResult
 from .parser import FeedParseError, RawItem, parse_feed
+from .sections import pick_section
 from .timeparse import TRUSTED_TIME_FLAGS, resolve_published
 from .urlnorm import clean_url, url_hash
 
@@ -197,7 +198,7 @@ class Collector:
         oldest_kept = now - s.retain_days * 86400
 
         # 피드 안 중복을 먼저 걸러 낸다 (같은 기사가 두 번 실린 피드가 있다)
-        unique: dict[str, tuple[str, str, int, str, str | None]] = {}
+        unique: dict[str, tuple[str, str, int, str, str | None, str | None]] = {}
         all_keys: set[str] = set()
         skipped_old = 0
         excluded = 0
@@ -224,21 +225,21 @@ class Collector:
                     # 보존 기간보다 오래된 기사는 들이지 않는다 (지운 기사가 되살아나는 것을 막음)
                     skipped_old += 1
                     continue
-            unique[key] = (url, item.title, published, flag, item.published_raw)
+            unique[key] = (url, item.title, published, flag, item.published_raw, pick_section(item.tags, url))
 
         new_in_feed = 0
         new_articles = 0
         lags: list[int] = []
         with self.conn:
-            for key, (url, title, published, flag, raw) in unique.items():
+            for key, (url, title, published, flag, raw, section) in unique.items():
                 row = self.conn.execute(
                     """INSERT INTO articles (url_hash, url, outlet, first_feed_id, title, title_first,
-                           published_at, published_raw, time_flag, backfill, first_seen_at, last_seen_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           published_at, published_raw, time_flag, backfill, first_seen_at, last_seen_at, section)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(url_hash) DO NOTHING
                        RETURNING id""",
                     (key, url, feed.outlet, feed.id, title, title, published, raw, flag,
-                     int(backfill), now, now),
+                     int(backfill), now, now, section),
                 ).fetchone()
                 if row is not None:
                     article_id = row["id"]
@@ -247,9 +248,12 @@ class Collector:
                         lags.append(max(0, now - published))
                 else:
                     existing = self.conn.execute(
-                        "SELECT id, title FROM articles WHERE url_hash = ?", (key,)
+                        "SELECT id, title, section FROM articles WHERE url_hash = ?", (key,)
                     ).fetchone()
                     article_id = existing["id"]
+                    if section and not existing["section"]:
+                        # 분류 열이 생기기 전에 모은 기사, 또는 분류를 주는 다른 피드에서 다시 본 기사
+                        self.conn.execute("UPDATE articles SET section = ? WHERE id = ?", (section, article_id))
                     if existing["title"] != title:
                         # [속보] 제목이 본 제목으로 바뀌는 경우 등
                         self.conn.execute(

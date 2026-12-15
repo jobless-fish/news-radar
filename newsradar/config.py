@@ -59,6 +59,7 @@ class Settings:
     ai_model: str = "claude-haiku-5-5"
     ai_effort: str = "low"
     ai_daily_limit: int = 300   # 하루(KST) API 호출 상한
+    ai_interval_s: int = 0      # AI 주기: 마지막 호출 뒤 이만큼 지나야 다시 부른다. 0이면 판정마다(수집과 같이)
 
 
 @dataclass(frozen=True)
@@ -117,6 +118,8 @@ def parse_config(data: dict) -> Config:
         raise ConfigError("ai_effort는 low, medium, high, xhigh, max 중 하나입니다")
     if settings.ai_daily_limit < 0:
         raise ConfigError("ai_daily_limit는 0 이상입니다")
+    if settings.ai_interval_s < 0:
+        raise ConfigError("ai_interval_s는 0 이상입니다")
     if settings.min_interval_s > settings.max_interval_s:
         raise ConfigError("min_interval_s가 max_interval_s보다 큽니다")
     return Config(settings=settings, feeds=tuple(feeds))

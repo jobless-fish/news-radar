@@ -17,6 +17,7 @@ ai_enabled = false
 ai_model = "claude-haiku-5-5"
 ai_effort = "low"        # low | medium | high | xhigh | max
 ai_daily_limit = 300     # 하루(KST) API 호출 상한. 이름·요약과 브리핑을 합쳐 센다
+ai_interval_s = 0        # 0이면 이슈가 생기는 대로 바로 부른다. 900이면 15분에 한 차례만 (run --ai-every 15와 같다)
 
 # ---------------------------------------------------------------- 기본 13곳
 

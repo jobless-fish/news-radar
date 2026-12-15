@@ -12,6 +12,7 @@ import sqlite3
 import statistics
 from typing import Any
 
+from .sections import CATEGORIES, UNCLASSIFIED, category_of, story_categories
 from .summaries import MODEL_NAMES, blocked_outlets, labels_at
 from .trends import ARTICLE_TIME_SQL as T
 from .trends import KNOWN_SQL, PHOTO_SQL, TRUSTED_SQL, TrendBoard, TrendParams, compute_trends
@@ -25,10 +26,14 @@ COLLECTING_WITHIN_S = 600
 BRIEF_FRESH_S = 3600
 # 공개 페이지에서 제목을 싣지 않는 언론사의 기사 자리에 쓰는 글 (링크는 그대로 둔다)
 HIDDEN_TITLE = "제목은 원문에서 확인 (재배포 금지 고지)"
+# 카테고리별 기사 흐름의 칸 크기: 범위마다 24칸 안팎
+CATEGORY_BUCKET_S = {3: 600, 6: 900, 12: 1800, 24: 3600}
+# 묶음마다 싣는 화제도 추이 점의 최대 개수
+HISTORY_POINTS = 36
 
 
 def overview(conn: sqlite3.Connection, at: int, params: TrendParams = TrendParams(), hours: int = 6,
-             limit: int = 20, hide: frozenset[str] = frozenset(), cadence_s: int | None = None) -> dict[str, Any]:
+             limit: int = 30, hide: frozenset[str] = frozenset(), cadence_s: int | None = None) -> dict[str, Any]:
     """화면 한 장에 필요한 모든 것. 한 번에 계산해 숫자끼리 어긋나지 않게 한다.
     hide: 제목을 싣지 않을 언론사(공개 페이지용). cadence_s: run 대신 정해진 간격으로 한 번씩 돌 때 그 간격."""
     since = at - hours * HOUR
@@ -36,12 +41,28 @@ def overview(conn: sqlite3.Connection, at: int, params: TrendParams = TrendParam
     stale_s = max(COLLECTING_WITHIN_S, 3 * cadence_s) if cadence_s else COLLECTING_WITHIN_S
     board = compute_trends(conn, at, params)
     feeds = feed_status(conn, at, stale_s=stale_s)
-    # 순위표에 오를 묶음(두 곳 이상이 다룬 앞 limit개)과 이슈 전부. 제목은 모두 display_titles를 거친다
-    shown_ids = [t.story_id for t in board.trends if t.outlets >= 2][:limit] + [t.story_id for t in board.issues]
-    titles = display_titles(conn, list(dict.fromkeys(shown_ids)), at, hide)
-    rows = board_rows(board, params, limit, titles)
     timeline = issue_timeline(conn, since, at, gap_s=gap_s, hide=hide)
-    shown = [r["story_id"] for r in rows["rows"]] + [s["story_id"] for s in timeline["stories"]]
+    # 카테고리: 범위 안 기사와 화면에 오를 묶음 모두에 대해 한 번에 정한다
+    window = _window_articles(conn, min(since, at - 2 * HOUR), at)
+    multi = [t for t in board.trends if t.outlets >= 2]
+    cats = story_category_map(conn, {r[0] for r in window} | {t.story_id for t in multi}
+                              | {st["story_id"] for st in timeline["stories"]}, at)
+    categories = category_hot(window, board, cats, since, at, CATEGORY_BUCKET_S.get(hours, max(600, hours * 150)))
+    # 순위표에 오를 묶음(두 곳 이상이 다룬 앞 limit개), 이슈 전부, 카테고리별 상위 묶음.
+    # 제목은 모두 display_titles를 거친다
+    tops = [t["story_id"] for r in categories["rows"] for t in r["top"]]
+    shown_ids = [t.story_id for t in multi][:limit] + [t.story_id for t in board.issues] + tops
+    titles = display_titles(conn, list(dict.fromkeys(shown_ids)), at, hide)
+    rows = board_rows(board, params, limit, titles, cats)
+    history = story_history(conn, [r["story_id"] for r in rows["rows"]], since, at)
+    for r in rows["rows"]:
+        r["history"] = history.get(r["story_id"], [])
+    for r in categories["rows"]:
+        for t in r["top"]:
+            t["title"] = titles.get(t["story_id"], t["title"])
+    for st in timeline["stories"]:
+        st["category"] = cats.get(st["story_id"])
+    shown = [r["story_id"] for r in rows["rows"]] + [s["story_id"] for s in timeline["stories"]] + tops
     return {
         "at": at,
         "since": since,
@@ -51,11 +72,104 @@ def overview(conn: sqlite3.Connection, at: int, params: TrendParams = TrendParam
                    "half_life_s": params.half_life_s},
         "summary": summary(conn, at, board, feeds, titles, stale_s=stale_s),
         "board": rows,
+        "categories": categories,
         "timeline": timeline,
         "activity": outlet_activity(conn, since, at),
         "feeds": feeds,
-        "ai": ai_overview(conn, at, shown),
+        "ai": ai_overview(conn, at, list(dict.fromkeys(shown))),
     }
+
+
+def _window_articles(conn: sqlite3.Connection, since: int, at: int) -> list[tuple[int | None, str, str | None, int]]:
+    """since 뒤 기사 시각을 가진, at에 알던 기사(사진 기사 빼고): (묶음, 언론사, 분류 이름, 기사 시각)."""
+    return [tuple(r) for r in conn.execute(
+        f"""SELECT a.story_id, a.outlet, a.section, {T} AS t FROM articles a
+            WHERE {KNOWN_SQL} AND NOT {PHOTO_SQL} AND {T} > :since""",
+        {"now": at, "since": since},
+    )]
+
+
+def story_category_map(conn: sqlite3.Connection, story_ids: set[int] | list[int], at: int) -> dict[int, str]:
+    """묶음마다 카테고리: at까지 본 기사들의 분류 이름을 언론사마다 한 표로 모은 다수결."""
+    ids = [i for i in story_ids if i is not None]
+    if not ids:
+        return {}
+    rows = conn.execute(
+        """SELECT a.story_id, a.outlet, a.section FROM articles a
+           WHERE a.first_seen_at <= :now AND a.section IS NOT NULL
+             AND a.story_id IN (SELECT value FROM json_each(:ids))""",
+        {"now": at, "ids": json.dumps(sorted(ids))},
+    ).fetchall()
+    return story_categories((r[0], r[1], r[2]) for r in rows)
+
+
+def category_hot(window: list[tuple[int | None, str, str | None, int]], board: TrendBoard, cats: dict[int, str],
+                 since: int, at: int, bucket_s: int, top_n: int = 3) -> dict[str, Any]:
+    """카테고리별 HOT 지표.
+    화제도: 두 곳 이상이 다룬 묶음의 화제도 합(그 묶음의 카테고리로). 기사 수: 사진 기사를 뺀 기사,
+    기사에 분류가 없으면 그 기사가 든 묶음의 카테고리로 센다. 그래도 모르면 '분류 없음'."""
+    start = since - since % bucket_s
+    buckets = list(range(start, at, bucket_s))
+    names = [*CATEGORIES, UNCLASSIFIED]
+    rows = {c: {"category": c, "heat": 0.0, "stories": 0, "issues": 0, "articles_1h": 0, "articles_prev_1h": 0,
+                "articles": 0, "series": [0] * len(buckets), "top": []} for c in names}
+    own_1h = 0
+    total_1h = 0
+    classified_1h = 0
+    for story_id, _outlet, section, t in window:
+        own = category_of(section)
+        c = own or cats.get(story_id) or UNCLASSIFIED
+        r = rows[c]
+        if t > at - HOUR:
+            own_1h += own is not None
+            r["articles_1h"] += 1
+            total_1h += 1
+            classified_1h += c != UNCLASSIFIED
+        elif t > at - 2 * HOUR:
+            r["articles_prev_1h"] += 1
+        if t > since:
+            r["articles"] += 1
+            i = (t - start) // bucket_s
+            if 0 <= i < len(buckets):
+                r["series"][i] += 1
+    for t in board.trends:
+        if t.outlets < 2:
+            continue
+        r = rows[cats.get(t.story_id, UNCLASSIFIED)]
+        r["heat"] += t.heat
+        r["stories"] += 1
+        r["issues"] += t.is_issue
+        if len(r["top"]) < top_n:
+            r["top"].append({"story_id": t.story_id, "title": t.title, "heat": round(t.heat, 2),
+                             "sources": t.sources, "is_issue": t.is_issue})
+    heat_total = sum(r["heat"] for r in rows.values())
+    for r in rows.values():
+        r["heat_share"] = r["heat"] / heat_total if heat_total else 0.0
+        r["heat"] = round(r["heat"], 2)
+    ranked = sorted((rows[c] for c in CATEGORIES),
+                    key=lambda r: (-r["heat"], -r["articles_1h"], names.index(r["category"])))
+    out = ranked + [rows[UNCLASSIFIED]]
+    return {"bucket_s": bucket_s, "buckets": buckets, "until": at, "articles_1h": total_1h,
+            "classified_share_1h": classified_1h / total_1h if total_1h else None,
+            "own_section_share_1h": own_1h / total_1h if total_1h else None, "rows": out}
+
+
+def story_history(conn: sqlite3.Connection, story_ids: list[int], since: int, at: int,
+                  points: int = HISTORY_POINTS) -> dict[int, list[list[float | int]]]:
+    """판정 기록으로 본 묶음별 화제도·출처 수 추이 [[시각, 화제도, 출처 수, 이슈 여부], ...].
+    범위를 points칸으로 나눠 칸마다 마지막 기록만 남긴다."""
+    if not story_ids:
+        return {}
+    step = max(300, (at - since) // points)
+    out: dict[int, dict[int, list[float | int]]] = {}
+    for r in conn.execute(
+        """SELECT story_id, at, heat, sources, is_issue FROM trend_snapshots
+           WHERE at > :since AND at <= :now AND story_id IN (SELECT value FROM json_each(:ids)) ORDER BY at""",
+        {"since": since, "now": at, "ids": json.dumps(story_ids)},
+    ):
+        out.setdefault(r["story_id"], {})[(r["at"] - since) // step] = [r["at"], round(r["heat"], 2), r["sources"],
+                                                                         int(r["is_issue"])]
+    return {sid: list(v.values()) for sid, v in out.items()}
 
 
 def ai_overview(conn: sqlite3.Connection, at: int, story_ids: list[int]) -> dict[str, Any]:
@@ -120,10 +234,11 @@ def display_titles(conn: sqlite3.Connection, story_ids: list[int], at: int,
     return out
 
 
-def board_rows(board: TrendBoard, params: TrendParams, limit: int = 20,
-               titles: dict[int, str] | None = None) -> dict[str, Any]:
+def board_rows(board: TrendBoard, params: TrendParams, limit: int = 30,
+               titles: dict[int, str] | None = None, cats: dict[int, str] | None = None) -> dict[str, Any]:
     """화제도 순위. 두 곳 이상이 다룬 묶음만."""
     titles = titles or {}
+    cats = cats or {}
     rows = []
     for t in board.trends:
         if t.outlets < 2:
@@ -135,6 +250,7 @@ def board_rows(board: TrendBoard, params: TrendParams, limit: int = 20,
             "articles": t.articles, "first_at": t.first_at, "last_at": t.last_at,
             "outlet_names": list(t.outlet_names), "is_issue": t.is_issue,
             "is_new": t.first_at > board.at - params.window_s,
+            "category": cats.get(t.story_id),
         })
         if len(rows) >= limit:
             break
@@ -347,7 +463,7 @@ def story_flow(conn: sqlite3.Connection, story_id: int, at: int,
     articles = []
     for r in conn.execute(
         f"""SELECT a.id, a.outlet, a.title, a.url, a.published_at, a.first_seen_at, {T} AS t, a.time_flag,
-                   a.backfill, {PHOTO_SQL} AS photo,
+                   a.backfill, a.section, {PHOTO_SQL} AS photo,
                    NOT (a.backfill = 1 AND a.time_flag NOT IN ({TRUSTED_SQL})) AS datable
             FROM articles a WHERE a.story_id = :story AND a.first_seen_at <= :now ORDER BY t, a.id""",
         {"story": story_id, "now": at},
@@ -358,6 +474,7 @@ def story_flow(conn: sqlite3.Connection, story_id: int, at: int,
             "url": url, "t": r["t"],
             "published_at": r["published_at"], "first_seen_at": r["first_seen_at"], "time_flag": r["time_flag"],
             "backfill": bool(r["backfill"]), "photo": bool(r["photo"]), "datable": bool(r["datable"]),
+            "section": r["section"], "category": category_of(r["section"]),
         })
     if not articles:
         return None
@@ -373,8 +490,10 @@ def story_flow(conn: sqlite3.Connection, story_id: int, at: int,
     flagged = next((p["at"] for p in snapshots if p["is_issue"]), None)
     title = display_titles(conn, [story_id], at, hide).get(story_id, HIDDEN_TITLE if hide else s["title"])
     label = labels_at(conn, [story_id], at).get(story_id)
+    category = story_category_map(conn, [story_id], at).get(story_id)
     return {"story_id": s["id"], "title": title, "label": None if label is None else label_dict(label), "at": at,
-            "articles": articles, "outlets": outlets, "first_flagged_at": flagged, "snapshots": snapshots}
+            "category": category, "articles": articles, "outlets": outlets, "first_flagged_at": flagged,
+            "snapshots": snapshots}
 
 
 def _lags(conn: sqlite3.Connection, since: int, until: int, feed_id: str | None = None) -> list[int]:

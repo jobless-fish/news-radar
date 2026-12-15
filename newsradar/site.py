@@ -34,19 +34,20 @@ def _write(path: Path, data: Any) -> int:
     return len(body.encode())
 
 
-def page_html(cadence_s: int) -> str:
+def page_html(cadence_s: int, ai_interval_s: int = 0) -> str:
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     marker = '<meta charset="utf-8">'
     if marker not in html:
         raise RuntimeError("index.html에 charset meta가 없습니다")
     extra = (f'\n<meta http-equiv="Content-Security-Policy" content="{CSP}">'
              '\n<meta name="referrer" content="no-referrer">'
-             f'\n<meta name="newsradar-static" content="{int(cadence_s)}">')
+             f'\n<meta name="newsradar-static" content="{int(cadence_s)}">'
+             f'\n<meta name="newsradar-ai-every" content="{int(ai_interval_s)}">')
     return html.replace(marker, marker + extra, 1)
 
 
 def export_site(conn: sqlite3.Connection, out: Path, at: int, params: TrendParams = TrendParams(),
-                cadence_s: int = 900) -> dict[str, Any]:
+                cadence_s: int = 900, ai_interval_s: int = 0) -> dict[str, Any]:
     """out 폴더에 정적 사이트를 만든다. 이미 있으면 지우고 새로 만든다."""
     if out.exists():
         shutil.rmtree(out)
@@ -58,15 +59,17 @@ def export_site(conn: sqlite3.Connection, out: Path, at: int, params: TrendParam
         data = overview(conn, at, params, hours=hours, hide=hide, cadence_s=cadence_s)
         ids.update(r["story_id"] for r in data["board"]["rows"])
         ids.update(s["story_id"] for s in data["timeline"]["stories"])
+        ids.update(t["story_id"] for r in data["categories"]["rows"] for t in r["top"])
         size += _write(out / "data" / f"overview-{hours}.json", data)
     for sid in sorted(ids):
         flow = story_flow(conn, sid, at, hide)
         if flow is not None:
             size += _write(out / "data" / "story" / f"{sid}.json", flow)
-    meta = {"generated_at": at, "cadence_s": cadence_s, "hours": list(HOURS), "stories": len(ids),
+    meta = {"generated_at": at, "cadence_s": cadence_s, "ai_interval_s": ai_interval_s, "hours": list(HOURS),
+            "stories": len(ids),
             "hidden_title_outlets": sorted(hide)}
     _write(out / "data" / "site.json", meta)
-    (out / "index.html").write_text(page_html(cadence_s), encoding="utf-8")
+    (out / "index.html").write_text(page_html(cadence_s, ai_interval_s), encoding="utf-8")
     for name in ("app.js", "style.css"):
         shutil.copyfile(STATIC_DIR / name, out / name)
     (out / ".nojekyll").write_text("")  # 밑줄로 시작하는 파일도 그대로 내보내게

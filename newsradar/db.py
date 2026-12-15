@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .config import Feed
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS feeds (
@@ -201,7 +201,14 @@ def _migrate_v4(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_briefings_time ON briefings(created_at)")
 
 
-MIGRATIONS = {2: _migrate_v2, 3: _migrate_v3, 4: _migrate_v4}
+def _migrate_v5(conn: sqlite3.Connection) -> None:
+    """언론사가 붙인 분류 이름(섹션). 카테고리는 sections.py가 화면을 만들 때 바꾼다.
+    이 열이 생기기 전에 모은 기사는 비어 있다(묶음 다수결과 같은 묶음의 다른 기사로 채운다)."""
+    if "section" not in _columns(conn, "articles"):
+        conn.execute("ALTER TABLE articles ADD COLUMN section TEXT")
+
+
+MIGRATIONS = {2: _migrate_v2, 3: _migrate_v3, 4: _migrate_v4, 5: _migrate_v5}
 
 
 def connect(path: str | Path) -> sqlite3.Connection:

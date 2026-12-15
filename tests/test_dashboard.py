@@ -44,15 +44,16 @@ def story(conn, title):
     ).lastrowid
 
 
-def article(conn, story_id, outlet, at, seen=None, title="기사", url=None, backfill=0, flag="ok"):
+def article(conn, story_id, outlet, at, seen=None, title="기사", url=None, backfill=0, flag="ok", section=None):
     n = next(_ids)
     seen = at + 120 if seen is None else seen
     feed_id = f"f{OUTLETS.index(outlet)}" if outlet in OUTLETS else "f0"
     conn.execute(
         """INSERT INTO articles (url_hash, url, outlet, first_feed_id, title, title_first, published_at, time_flag,
-               backfill, first_seen_at, last_seen_at, story_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               backfill, first_seen_at, last_seen_at, story_id, section)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (f"h{n}", url or f"https://news.example.com/{n}", outlet, feed_id, title, title, at, flag, backfill,
-         seen, seen, story_id),
+         seen, seen, story_id, section),
     )
 
 
@@ -104,6 +105,40 @@ def test_overview_board_and_summary(conn):
     assert m["lag_p50_s"] == 120
     assert (m["feeds_ok"], m["feeds_enabled"], m["collecting"]) == (10, 10, True)
     assert data["since"] == NOW - 3 * 3600
+
+
+def test_categories_board_and_history(conn):
+    with conn:
+        issue, small = busy_hour(conn)
+        # 이슈 묶음: 사회 2곳, 경제 1곳, 분류 없음 1곳 → 묶음은 사회. 경제 기사는 기사 자기 분류로 센다
+        for i, sec in enumerate(["사회 일반", "national", "economy", None]):
+            conn.execute("UPDATE articles SET section = ? WHERE title = ?", (sec, f"이슈 기사 {i}"))
+        conn.execute("UPDATE articles SET section = 'SPORTS' WHERE story_id = (SELECT id FROM stories WHERE title = ?)",
+                     (f"단신 {OUTLETS[9]}",))
+        article(conn, story(conn, "사진"), OUTLETS[6], NOW - 900, title="[포토] 사진", section="스포츠")  # 세지 않는다
+        for t in (NOW - 1500, NOW - 600, NOW - 300):  # 6시간 범위는 10분 칸: 뒤의 둘은 한 칸
+            snapshot(conn, t, issue, True)
+    d = dashboard.overview(conn, NOW, TrendParams(), hours=6)
+    rows = {r["story_id"]: r for r in d["board"]["rows"]}
+    assert rows[issue]["category"] == "사회" and rows[small]["category"] is None
+    assert [h[0] for h in rows[issue]["history"]] == [NOW - 1500, NOW - 300] and rows[small]["history"] == []
+    cats = {r["category"]: r for r in d["categories"]["rows"]}
+    assert list(cats)[-1] == "분류 없음" and next(iter(cats)) == "사회"  # 화제도 순, 분류 없음은 끝
+    assert (cats["사회"]["stories"], cats["사회"]["issues"], cats["사회"]["articles_1h"]) == (1, 1, 3)
+    assert cats["사회"]["heat_share"] > 0.5 and cats["사회"]["top"][0]["story_id"] == issue
+    assert cats["경제"]["articles_1h"] == 1 and cats["경제"]["stories"] == 0
+    assert cats["스포츠"]["articles_1h"] == 1
+    assert cats["분류 없음"]["stories"] == 1 and cats["분류 없음"]["top"][0]["story_id"] == small
+    assert d["categories"]["articles_1h"] == 16
+    assert d["categories"]["classified_share_1h"] == pytest.approx(5 / 16)
+    assert d["categories"]["own_section_share_1h"] == pytest.approx(4 / 16)  # 언론사가 직접 붙인 분류만
+    assert sum(cats["사회"]["series"]) == cats["사회"]["articles"] == 3
+    assert len(d["categories"]["buckets"]) == len(cats["사회"]["series"])
+    flow = dashboard.story_flow(conn, issue, NOW)
+    assert flow["category"] == "사회"
+    assert {a["section"] for a in flow["articles"]} == {"사회 일반", "national", "economy", None}
+    tl = {st["story_id"]: st for st in d["timeline"]["stories"]}
+    assert tl[issue]["category"] == "사회"
 
 
 def test_replay_uses_only_what_was_known(conn):

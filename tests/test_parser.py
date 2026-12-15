@@ -43,4 +43,18 @@ def test_non_feeds_raise(body):
 
 
 def test_body_text_is_never_kept():
-    assert {f.name for f in dataclasses.fields(RawItem)} == {"title", "link", "published_raw"}
+    # 제목·링크·시각과 언론사가 붙인 분류 이름(<category>)만. 본문(description, content)은 없다
+    assert {f.name for f in dataclasses.fields(RawItem)} == {"title", "link", "published_raw", "tags"}
+
+
+def test_category_tags_are_kept_as_plain_text():
+    body = """<?xml version="1.0" encoding="utf-8"?>
+    <rss version="2.0"><channel><title>t</title>
+      <item><title>기사</title><link>https://a.co.kr/1</link>
+        <category><![CDATA[사회 <b>일반</b>]]></category><category>POLITICS</category><category> </category>
+        <description>본문은 버린다</description></item>
+      <item><title>분류 없음</title><link>https://a.co.kr/2</link></item>
+    </channel></rss>""".encode()
+    a, b = parse_feed(body)
+    assert a.tags == ("사회 일반", "POLITICS")
+    assert b.tags == ()
