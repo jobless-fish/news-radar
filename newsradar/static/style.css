@@ -303,23 +303,15 @@ body.loading main { opacity: 0.55; }
   .signal { flex: 1 1 100%; }
 }
 
-/* ---- 개요: 브리핑 | HOT 5 | 카테고리, 아래에 카테고리 흐름 ---- */
+/* ---- 개요: 앤디 브리핑 무대 | HOT 5, 아래에 카테고리 흐름 ---- */
 .ov-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1100px) {
-  .ov-grid { grid-template-columns: minmax(0, 4fr) minmax(0, 4.6fr) minmax(0, 3.6fr); }
-  .ov-grid.no-brief { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
-}
-@media (min-width: 1100px) and (max-width: 1499px) {  /* 세 칸일 때 카테고리 칸은 이름·막대·비중만 */
-  .ov-grid:not(.no-brief) .catbars { grid-template-columns: max-content minmax(40px, 1fr) max-content; }
-  .ov-grid:not(.no-brief) .catbars .cb-sub { display: none; }
+  .ov-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .ov-grid.no-brief { grid-template-columns: minmax(0, 1fr); }
 }
 #view-overview { gap: 14px; }  /* 개요는 한 화면에 들어오도록 조금 촘촘하게 */
 #view-overview .card { padding: 14px 16px; }
 #view-overview .card-head { margin-bottom: 8px; }
-#view-overview .catbars { row-gap: 6px; }
-@media (min-width: 1100px) and (max-width: 1499px) {  /* 세 칸일 때 줄바꿈이 많은 브리핑 칸을 조금 넓게 */
-  .ov-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3.4fr); }
-}
 @media (min-width: 861px) and (max-height: 820px) {  /* 낮은 노트북 화면: 여백을 줄여 개요를 한 화면에 */
   .main-col { padding-top: 14px; padding-bottom: 14px; }
   .page-head { padding-bottom: 8px; margin-bottom: 10px; }
@@ -328,7 +320,6 @@ body.loading main { opacity: 0.55; }
   #view-overview .ov-grid { gap: 12px; }
   #view-overview .card { padding: 11px 14px; }
   #view-overview .card-head { margin-bottom: 6px; }
-  #view-overview .catbars { row-gap: 3px; }
   .kpi { padding: 6px 14px; }
   #view-overview .top5 li { padding: 5px 4px; }
   #view-overview .brief-lines { gap: 3px; font-size: 13px; }
@@ -340,7 +331,15 @@ body.loading main { opacity: 0.55; }
 .top5 li:last-child { border-bottom: 0; }
 .top5 li:hover { background: var(--hover); }
 .top5 .rk { width: 1.4em; flex: none; text-align: right; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.top5 .pick { flex: 1; font-weight: 600; }
+.top5 .t5-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.top5 .pick { font-weight: 600; }
+.top5 .t5-meta { display: none; margin: 0; font-size: 12.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.top5 .t5-meta .swatch { width: 9px; height: 9px; margin-right: 5px; vertical-align: 0; }
+@media (min-width: 1100px) and (min-height: 760px) {  /* 키 큰 화면: 앤디 무대가 커진 만큼 TOP 5에도 한 줄씩 더 */
+  #view-overview .top5 .t5-meta { display: block; }
+  #view-overview .top5 li { padding: 8px 4px; }
+}
 
 /* 카테고리 흐름(파도): 층마다 사이에 면 색 틈 */
 .wave svg { display: block; width: 100%; overflow: visible; }
@@ -358,10 +357,9 @@ body.loading main { opacity: 0.55; }
 .swatch.c1 { background: var(--cat-1); } .swatch.c2 { background: var(--cat-2); } .swatch.c3 { background: var(--cat-3); }
 .swatch.c4 { background: var(--cat-4); } .swatch.c5 { background: var(--cat-5); } .swatch.c6 { background: var(--cat-6); }
 .swatch.c7 { background: var(--cat-7); } .swatch.c0 { background: var(--cat-none); }
-/* 카테고리는 어느 화면에서나 같은 색: 파도 층, 개요 막대, 카테고리 카드 */
+/* 카테고리는 어느 화면에서나 같은 색: 파도 층, 카테고리 카드 */
 .c1 { --cat: var(--cat-1); } .c2 { --cat: var(--cat-2); } .c3 { --cat: var(--cat-3); } .c4 { --cat: var(--cat-4); }
 .c5 { --cat: var(--cat-5); } .c6 { --cat: var(--cat-6); } .c7 { --cat: var(--cat-7); } .c0 { --cat: var(--cat-none); }
-.catbars .cb-fill.cat { background: var(--cat); }
 .cat-spark svg .colbar.cat { fill: var(--cat); }
 .cat-spark svg .colbar.cat.partial { fill-opacity: 0.4; }
 
@@ -444,18 +442,6 @@ body.loading main { opacity: 0.55; }
 .board th .refhead span { position: absolute; transform: translateX(-50%); white-space: nowrap; font-size: 12px; }
 
 /* ---- 카테고리 ---- */
-.catbars { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content max-content; gap: 7px 10px;
-  align-items: center; }
-.catbars .cb-row { display: contents; cursor: pointer; }
-.catbars .cb-name { font-weight: 600; white-space: nowrap; }
-.catbars .cb-track { position: relative; height: 12px; background: var(--surface-2); border-radius: 0 4px 4px 0; }
-.catbars .cb-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 0 4px 4px 0; background: var(--accent); }
-.catbars .muted .cb-fill { background: var(--muted-mark); }
-.catbars .muted .cb-name { color: var(--text-secondary); font-weight: 500; }
-.catbars .cb-val { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; min-width: 3.2em; }
-.catbars .cb-sub { color: var(--text-secondary); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.catbars .cb-hit { cursor: pointer; }
-.catbars .cb-hit:hover .cb-name { text-decoration: underline; }
 .cat-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
 .cat-card { display: flex; flex-direction: column; gap: 10px; }
 .cat-card.top { border-top: 3px solid var(--accent); }
@@ -570,10 +556,21 @@ svg .coverage { stroke: var(--axis); stroke-width: 1; }
 .credit a { color: inherit; }
 .andi-all .credit { margin-top: 10px; }
 .brand-sep { color: var(--text-3); font-weight: 600; }
-@container (max-width: 300px) {  /* 좁은 카드(세 칸 배치의 1100px 언저리): 무대와 글자를 조금 줄인다 */
-  .andi { grid-template-columns: 100px minmax(0, 1fr); gap: 8px 10px; }
-  .andi-stage { min-height: 160px; }
-  .andi-bubble { font-size: 13px; line-height: 1.5; padding: 8px 10px; }
+@media (min-width: 1100px) and (min-height: 520px) {
+  /* 두 칸 배치: 무대 칸을 넓히고, 창이 높을수록 무대도 키운다(남는 높이는 아래 카테고리 흐름과 나눈다) */
+  .andi { grid-template-columns: minmax(150px, 44%) minmax(0, 1fr); gap: 10px 16px; }
+  .andi-stage { min-height: clamp(176px, calc(100vh - 480px), 340px); }
+  /* 말풍선은 가장 긴 줄 높이만큼만, 앤디 옆 가운데에 */
+  .andi-talk { justify-content: center; }
+  .andi-bubble { flex: 0 1 auto; }
+}
+@media (min-width: 1280px) and (min-height: 520px) {
+  .andi-bubble { font-size: 14.5px; }
+}
+@container (max-width: 400px) {  /* 휴대폰처럼 좁은 카드: 앤디를 위에 크게, 말풍선은 아래에(꼬리는 위로) */
+  .andi { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .andi-stage { min-height: 220px; }
+  .andi-bubble::before { left: 50%; top: -6px; margin-left: -5px; border-bottom: 0; border-top: 1px solid var(--accent-line); }
 }
 @media (prefers-reduced-motion: reduce) {
   .flip > span, .now-dot, .andi-bubble .caret { animation: none !important; }

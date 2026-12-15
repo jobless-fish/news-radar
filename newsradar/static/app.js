@@ -393,7 +393,6 @@ function renderView() {
     renderKpis();
     renderBrief();
     renderTop5();
-    renderCatBars();
     renderWave();
   } else if (v === "hot") {
     renderHotFilters();
@@ -531,6 +530,8 @@ const desk = {
   hover: false, typer: 0,
   ctl: null, loading: false, failed: false,
 };
+// 브리핑 한 줄은 두 문장까지다. 머리말 플립에는 첫 문장만, 말풍선에는 줄 전체를 보인다
+const firstSentence = (text) => text.match(/^.+?[.!?](?=\s)/)?.[0] ?? text;
 const sayTime = (text) => Math.min(11, Math.max(4.5, 2 + text.length * 0.075)); // 읽는 데 드는 시간(초)
 
 function renderBrief() {
@@ -547,7 +548,7 @@ function renderBrief() {
 
   // 머리말에서 넘길 줄: 브리핑이 있으면 그 줄, 없으면 HOT 이슈 제목(AI 이름이 있으면 그 이름)
   const top = d.board.rows.slice(0, 5);
-  const flips = b ? b.lines.map((text, i) => ({ n: `${i + 1}/${b.lines.length}`, text }))
+  const flips = b ? b.lines.map((text, i) => ({ n: `${i + 1}/${b.lines.length}`, text: firstSentence(text) }))
     : top.length ? top.map((r, i) => ({ n: `${i + 1}위`, text: labelOf(r.story_id)?.name ?? r.title }))
     : [{ n: "", text: `지금은 ${issueMin}곳 이상이 함께 다룬 이슈가 없습니다` }];
   const flipKey = flips.map((x) => x.text).join("\n");
@@ -739,51 +740,6 @@ function setupDesk() {
   setInterval(deskTick, 250);
 }
 
-/* 카테고리 HOT 막대: 화제도 비중 */
-function renderCatBars() {
-  const c = state.data.categories;
-  const box = $("ov-cats");
-  if (!c) {
-    box.replaceChildren(h("p", { class: "empty", text: "카테고리 정보가 없습니다." }));
-    return;
-  }
-  $("ov-cats-sub").textContent = `화제도 비중 · 최근 1시간 기사 ${pct(c.classified_share_1h)} 분류`;
-  const max = Math.max(...c.rows.map((r) => r.heat_share), 0.0001);
-  const grid = h("div", { class: "catbars", role: "list" });
-  for (const r of c.rows) {
-    if (r.category === UNCLASSIFIED && !r.stories && !r.articles_1h) continue;
-    const muted = r.category === UNCLASSIFIED;
-    const fill = h("span", { class: muted ? "cb-fill" : `cb-fill cat ${catClass(r.category)}` });
-    fill.style.width = `${(r.heat_share / max) * 100}%`;
-    const open = () => (muted ? go("hot", { cat: UNCLASSIFIED, only: "all" }) : go("category"));
-    const cells = [
-      h("span", { class: "cb-name", text: r.category }),
-      h("span", { class: "cb-track" }, fill),
-      h("span", { class: "cb-val", text: pct(r.heat_share) }),
-      h("span", { class: "cb-sub", text: r.issues ? `이슈 ${r.issues} · 묶음 ${r.stories}` : `묶음 ${r.stories}` }),
-    ];
-    const row = h("div", { class: `cb-row cb-hit${muted ? " muted" : ""}`, role: "listitem", tabindex: 0,
-      "aria-label": `${r.category} 화제도 ${pct(r.heat_share)}, 이슈 ${r.issues}개, 묶음 ${r.stories}개`,
-      onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } },
-    cells);
-    for (const cell of cells) {
-      cell.classList.add(...(muted ? ["muted"] : []));
-      cell.addEventListener("click", open);
-      bindTip(cell, () => catTip(r));
-    }
-    grid.append(row);
-  }
-  box.replaceChildren(grid);
-}
-function catTip(r) {
-  return [
-    V(`화제도 ${pct(r.heat_share)} (${r.heat.toFixed(1)})`),
-    T(r.category),
-    L(`이슈 ${r.issues}개 · 두 곳 이상이 다룬 묶음 ${r.stories}개`),
-    L(`최근 1시간 기사 ${num.format(r.articles_1h)}건 · 그 전 1시간 ${num.format(r.articles_prev_1h)}건`),
-  ];
-}
-
 // HOT 이슈 TOP 5: 제목만. 누르면 HOT 이슈 화면에서 그 묶음을 펼친다
 function renderTop5() {
   const d = state.data;
@@ -794,10 +750,16 @@ function renderTop5() {
     return;
   }
   const open = (id) => select(id, "hot", { cat: null, only: "all" });
-  $("ov-hot").replaceChildren(h("ol", { class: "top5" }, rows.map((r, i) => h("li", {
-    onclick: (e) => { if (!e.target.closest("button")) open(r.story_id); } },
-  h("span", { class: "rk", text: i + 1 }),
-  pickButton(r, "hot", { cat: null, only: "all" })))));
+  $("ov-hot").replaceChildren(h("ol", { class: "top5" }, rows.map((r, i) => {
+    const cat = r.category ?? UNCLASSIFIED;
+    return h("li", { onclick: (e) => { if (!e.target.closest("button")) open(r.story_id); } },
+      h("span", { class: "rk", text: i + 1 }),
+      h("div", { class: "t5-body" },
+        pickButton(r, "hot", { cat: null, only: "all" }),
+        // 세로가 넉넉한 화면에서만 보이는 한 줄: 분야, 언론사 수, 기사 수, 첫 기사 시각
+        h("p", { class: "t5-meta" }, h("i", { class: `swatch ${catClass(cat)}` }),
+          `${cat} · 언론사 ${r.outlets}곳 · 기사 ${r.articles}건 · 첫 기사 ${hm(r.first_at)}`)));
+  })));
 }
 
 /* 카테고리 흐름: 카테고리별 기사 수를 위아래로 쌓은 파도(가운데 기준).
