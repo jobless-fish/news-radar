@@ -7,7 +7,7 @@
 언론사가 붙인 분류(정치·경제·사회…)로 카테고리마다 얼마나 뜨거운지도 봅니다.
 켜면 이슈마다 Claude가 기사 제목만 보고 짧은 이름과 요약을 붙이고, 지금 이슈들을 몇 줄 브리핑으로 정리합니다(5단계).
 
-**공개 데모: https://jobless-fish.github.io/news-radar/** (GitHub Actions가 5분마다 수집·판정해 다시 올리고, AI 요약은 15분마다 합니다)
+**실시간 데모: https://news.viewops-team.duckdns.org/** (상시 서버에서 피드마다 2~5분 주기로 수집하고, 화면은 1분마다 새로 만들고, AI 요약은 15분마다 합니다)
 
 ![한눈에 보기: 요약 숫자와 수집 신호등, HOT 이슈 TOP 5, 카테고리 HOT, 카테고리 흐름(파도 그래프)](docs/dashboard.png)
 
@@ -28,7 +28,7 @@ feeds.toml ─▶ 스케줄러 ─▶ 수집 스레드 ─▶ 파서 ─▶ 시�
 | 4. 대시보드 | 왼쪽 메뉴로 나눈 화면: 한눈에 보기, HOT 이슈(거르기·펼쳐 보기), 카테고리 HOT, 이슈 흐름, 언론사별 보도, 수집 상태. 지난 시각 다시 보기 | 완료 |
 | 카테고리 | 언론사가 붙인 분류(피드의 `<category>`, 기사 주소)를 7개 카테고리로 맞추고 묶음은 언론사 다수결로 정함, 카테고리별 화제도·기사 흐름 | 완료 |
 | 5. AI 요약 | 이슈 묶음에 짧은 이름과 요약, 지금 브리핑 (Claude Haiku 5.5, 제목만 보냄, 허용한 언론사만), 모델 비교 평가 도구 | 완료 (평가 실행 전) |
-| 공개 데모 | GitHub Actions가 5분마다 수집·판정, AI 요약은 15분마다 → 정적 파일로 GitHub Pages 배포 (키는 저장소 시크릿) | 완료 ([바로 보기](https://jobless-fish.github.io/news-radar/)) |
+| 공개 데모 | 상시 서버에서 계속 수집하고 1분마다 정적 화면을 만들어 Caddy로 내려 줌 (설치 스크립트 하나, 자동 반영). 처음에는 GitHub Actions + Pages로 돌렸음 | 완료 ([바로 보기](https://news.viewops-team.duckdns.org/)) |
 
 ## 빠른 시작
 
@@ -622,11 +622,12 @@ python tools/label_eval.py report data/label_eval.json data/label_haiku.jsonl da
 ## 공개 데모 (GitHub Pages)
 
 GitHub Pages는 파일만 내려 주는 정적 호스팅이라 `serve` 같은 API 서버를 둘 수 없고, 브라우저에 API 키를 둘 수도 없습니다(페이지에 넣은 키는 방문자 누구나 봅니다).
-그래서 GitHub Actions가 5분마다 한 바퀴씩 돌고, 그 시각의 화면 데이터를 JSON 파일로 굳혀 배포합니다. AI 요약은 비용을 생각해 15분에 한 번만 합니다.
-지금 https://jobless-fish.github.io/news-radar/ 에서 돌고 있습니다.
+그래서 GitHub Actions가 한 바퀴씩 돌고, 그 시각의 화면 데이터를 JSON 파일로 굳혀 배포합니다. AI 요약은 비용을 생각해 15분에 한 번만 합니다.
+처음에는 5분마다 예약 실행으로 돌렸습니다. 지금은 실시간 데모를 상시 서버(아래 "상시 서버에 얹기")로 옮기고, 같은 피드를 두 번 받지 않도록 예약 실행을 꺼 두었습니다.
+https://jobless-fish.github.io/news-radar/ 에는 마지막으로 돌린 화면이 남아 있고, Actions 탭 → `pages` → Run workflow로 손으로 다시 돌릴 수 있습니다.
 
 ```
-5분마다 (.github/workflows/pages.yml)
+돌릴 때마다 (.github/workflows/pages.yml, 예약 실행을 켜면 5분마다)
   Actions 캐시에서 지난 DB 꺼내기
   → news-radar run --once --ai --ai-every 15
                                  모든 피드 수집 → 묶기 → 판정 기록 → (15분이 지났으면) 새 이슈·커진 이슈 AI 요약 (키는 저장소 시크릿)
@@ -644,7 +645,8 @@ GitHub Pages는 파일만 내려 주는 정적 호스팅이라 `serve` 같은 AP
 
 1. 저장소 Settings → Secrets and variables → Actions → New repository secret: 이름 `ANTHROPIC_API_KEY`, 값은 Claude Console에서 만든 API 키.
 2. Settings → Pages → Build and deployment → Source: **GitHub Actions**.
-3. Actions 탭 → `pages` → Run workflow로 첫 배포. 그 뒤로는 5분마다 돕니다.
+3. Actions 탭 → `pages` → Run workflow로 첫 배포.
+4. 정해진 간격으로 돌리려면 `pages.yml`의 `on:`에 예약 실행을 넣습니다(파일 머리 주석의 `schedule` 두 줄. 정각을 피해 5분마다).
 
 공개 데모의 한계:
 
@@ -689,6 +691,7 @@ sudo bash /opt/news-radar/src/deploy/server-setup.sh
 
 상태 보기: `systemctl status news-radar`, `journalctl -u news-radar -f`, `cat /var/lib/news-radar/update-status`.
 서버에서 돌리기 시작하면, 같은 피드를 두 번 받지 않도록 GitHub Actions의 예약 실행은 끄는 것이 좋습니다.
+이 저장소의 실시간 데모(https://news.viewops-team.duckdns.org/)도 이렇게 뷰엉이 허브 서버에서 돌고, Actions 예약 실행은 꺼 두었습니다.
 
 ## 데이터 모델
 
