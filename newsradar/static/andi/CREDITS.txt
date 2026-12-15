@@ -6,10 +6,11 @@ by victory_mirosya (https://sketchfab.com/victory_mirosya)
 licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 바꾼 점: andi.glb는 원본 그대로이고, 화면에서 코드(tools/andi/src/andi.js)로 색을 바꾸고
-헤드셋·붐 마이크·넥타이·LED 얼굴 화면을 덧붙였습니다. andi-light.webp, andi-dark.webp는
-그렇게 꾸민 모습을 렌더링한 그림입니다.
-Changes: andi.glb is unmodified. At runtime the colors are changed and a headset, boom mic,
-necktie and LED face screen are added in code. The .webp posters are renders of that result.
+헤드셋·붐 마이크·넥타이·LED 얼굴 화면을 덧붙였고, 걸을 수 있게 한 덩어리인 발을 왼발·오른발로
+나눠 따로 움직입니다. andi-light.webp, andi-dark.webp는 그렇게 꾸민 모습을 렌더링한 그림입니다.
+Changes: andi.glb is unmodified. At runtime the colors are changed, a headset, boom mic,
+necktie and LED face screen are added in code, and the single feet mesh is split into a left
+and a right foot so the character can walk. The .webp posters are renders of that result.
 
 2) three.js (andi.js에 함께 묶음 / bundled in andi.js)
 three.js r187, MIT License, Copyright (c) 2010-2026 three.js authors

@@ -510,7 +510,7 @@ svg .coverage { stroke: var(--axis); stroke-width: 1; }
 .ai-badge { flex: none; display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 1; letter-spacing: 0.02em;
   padding: 3px 5px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-2);
   color: var(--text-secondary); vertical-align: 2px; margin-left: 6px; }
-.pick .ai-badge, .andi-head .ai-badge, .info-note .ai-badge { margin-left: 0; }
+.pick .ai-badge, .andi-head .ai-badge { margin-left: 0; }
 .story-head .ai-label { margin: 4px 0 8px; }
 .story-head .ai-label p { margin: 0 0 2px; }
 .story-head .ai-summary { color: var(--text-primary); font-size: 14px; line-height: 1.6; }
@@ -571,16 +571,12 @@ svg .coverage { stroke: var(--axis); stroke-width: 1; }
   font: italic 700 10px/1 Georgia, "Times New Roman", serif; cursor: help; }
 .info-i:hover, .info-wrap.open .info-i { border-color: var(--accent); color: var(--accent-ink); }
 .info-panel { display: none; position: absolute; left: 0; top: calc(100% + 8px); z-index: 20;
-  width: min(360px, calc(100vw - 48px)); padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px;
+  width: max-content; max-width: min(360px, calc(100vw - 48px)); padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface-1); box-shadow: 0 4px 16px rgb(0 0 0 / 0.22); font-size: 13px; line-height: 1.55;
   color: var(--text-secondary); font-weight: 400; }
 .info-panel::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; height: 10px; }  /* i에서 내려올 때 끊기지 않게 */
-.info-panel > span { display: block; text-wrap: pretty; }
-.info-panel > span + span { margin-top: 6px; }
-.info-panel .info-title { color: var(--text-primary); font-weight: 600; }
-.info-panel .acro { color: var(--text-primary); font-size: 14px; letter-spacing: 0.01em; }
+.info-panel .acro { display: block; color: var(--text-primary); text-wrap: pretty; }
 .info-panel .acro b { color: var(--accent-ink); font-weight: 800; }
-.info-panel .info-note { font-size: 12px; color: var(--text-3); }
 .info-wrap.open .info-panel { display: block; }  /* 키보드는 Enter·Space로 연다 */
 @media (hover: hover) { .info-wrap:hover .info-panel { display: block; } }
 .credit { font-size: 11.5px; color: var(--text-3); }

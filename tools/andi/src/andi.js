@@ -53,6 +53,66 @@ const PALETTE = {
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (k, dt) => 1 - Math.exp(-k * dt);
+const smooth = (x) => { const v = clamp(x, 0, 1); return v * v * (3 - 2 * v); };
+// a~b초 동안 0에서 1로 올라 머물다가 다시 0으로(r: 오르내리는 몫)
+function hold(e, a, b, r = 0.35) {
+  const s = (e - a) / (b - a);
+  if (s <= 0 || s >= 1) return 0;
+  return s < r ? smooth(s / r) : s > 1 - r ? smooth((1 - s) / r) : 1;
+}
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b)); // b에서 a로 가는 가장 짧은 각
+const HOME = -Math.PI / 2; // 이 방향이면 얼굴(+X)이 카메라를 본다
+
+/* 발 묶음(신발 껍데기·밑창 두 메시)은 한 덩어리라, 왼발·오른발 섬으로 나눠 따로 디딜 수 있게 한다.
+   두 섬은 모델 z ≈ -0.28, +0.22에 떨어져 있다. 위치는 turn 기준으로 구워 넣고, 각 발의 바닥 가운데를 축으로 둔다. */
+function splitFeet(node) {
+  if (!node) return [];
+  const halves = [[], []];
+  const box = [[Infinity, Infinity, Infinity, -Infinity, -Infinity], [Infinity, Infinity, Infinity, -Infinity, -Infinity]];
+  node.updateMatrixWorld(true);
+  node.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    const pos = g.attributes.position;
+    const idx = g.index ? g.index.array : Array.from({ length: pos.count }, (_, i) => i);
+    const sides = [[], []];
+    for (let i = 0; i + 2 < idx.length; i += 3) {
+      const tri = [idx[i], idx[i + 1], idx[i + 2]];
+      const k = (pos.getZ(tri[0]) + pos.getZ(tri[1]) + pos.getZ(tri[2])) / 3 < -0.03 ? 0 : 1;
+      sides[k].push(...tri);
+      for (const v of tri) {
+        const b = box[k];
+        b[0] = Math.min(b[0], pos.getX(v)); b[3] = Math.max(b[3], pos.getX(v));
+        b[1] = Math.min(b[1], pos.getY(v));
+        b[2] = Math.min(b[2], pos.getZ(v)); b[4] = Math.max(b[4], pos.getZ(v));
+      }
+    }
+    sides.forEach((s, k) => {
+      if (!s.length) return;
+      const part = g.clone();
+      part.setIndex(s);
+      halves[k].push(new Mesh(part, o.material));
+    });
+    g.dispose();
+    o.geometry.dispose();
+  });
+  node.parent?.remove(node);
+  return halves.filter((h) => h.length).map((meshes, k) => {
+    const b = box[k];
+    const foot = new Group();
+    foot.position.set((b[0] + b[3]) / 2, b[1], (b[2] + b[4]) / 2);
+    foot.userData.rest = foot.position.clone();
+    const xz = [];
+    for (const m of meshes) {
+      m.geometry.translate(-foot.position.x, -foot.position.y, -foot.position.z);
+      foot.add(m);
+      const pos = m.geometry.attributes.position, used = new Set(m.geometry.index.array);
+      for (const v of used) xz.push(pos.getX(v), pos.getZ(v));
+    }
+    foot.userData.xz = Float32Array.from(xz); // 몸을 돌릴 때 발끝이 카메라 쪽으로 얼마나 나오는지 재는 데 쓴다
+    return foot;
+  });
+}
 
 /* 얼굴(256×256 캔버스): 화면 바탕, 눈, 점 글자, 지지직 화면을 그린다. 캔버스 1px = 원판 0.53/128 */
 function makeFace() {
@@ -209,9 +269,8 @@ export async function mount(stage, options = {}) {
   const model = gltf.scene;
   model.updateMatrixWorld(true);
 
-  // 몸(머리) 묶음은 숨쉬고 고개를 돌리고, 발은 바닥에 그대로 둔다
+  // 몸(머리) 묶음은 숨쉬고 고개를 돌리고, 발은 바닥에 둔다. turn 묶음째로 무대 위를 걸어 다닌다
   const turn = new Group();
-  const feet = new Group();
   const pivot = new Group();
   const head = new Group();
   pivot.position.set(0, BODY_Y, 0);
@@ -219,11 +278,12 @@ export async function mount(stage, options = {}) {
   pivot.rotation.order = "YZX";
   pivot.add(head);
   head.add(model);
-  turn.add(feet, pivot);
+  turn.add(pivot);
   turn.updateMatrixWorld(true);
-  const feetNode = model.getObjectByName("Cube002_1");
-  if (feetNode) feet.attach(feetNode);
-  turn.rotation.y = -Math.PI / 2; // 얼굴(+X)이 카메라를 보게
+  const soles = splitFeet(model.getObjectByName("Cube002_1"));
+  soles.forEach((f) => turn.add(f));
+  const frontReach = soles.length ? feetReach(HOME) : 0; // 정면으로 섰을 때 발끝이 나온 곳
+  turn.rotation.y = HOME; // 얼굴(+X)이 카메라를 보게
   scene.add(turn);
 
   const mats = {
@@ -234,7 +294,7 @@ export async function mount(stage, options = {}) {
     face: null,
   };
   const oldMats = new Set();
-  turn.traverse((o) => { // 발은 이미 feet 묶음으로 옮겼으니 turn 전체를 돈다
+  turn.traverse((o) => { // 발은 이미 모델에서 떼어 turn에 붙였으니 turn 전체를 돈다
     if (!o.isMesh) return;
     oldMats.add(o.material);
     const name = o.material.name;
@@ -331,12 +391,14 @@ export async function mount(stage, options = {}) {
   }
 
   // 카메라: 발끝부터 헤드셋 위까지(점프할 여유 포함) 무대에 꼭 맞게
+  const view = { d: 6, half: 0.21 };
   function fit(w, h) {
     camera.aspect = w / h;
     const half = Math.tan((camera.fov * Math.PI) / 360);
     const needH = 1.2 / half; // 높이 2.4의 절반
     const needW = 1.02 / (half * camera.aspect);
     const d = Math.max(needH, needW) * 1.02;
+    view.d = d; view.half = half;
     const lookY = 1.12;
     camera.position.set(0, lookY + d * Math.sin(0.1), d * Math.cos(0.1));
     camera.lookAt(0, lookY, 0);
@@ -358,6 +420,10 @@ export async function mount(stage, options = {}) {
     gaze: { x: 0, y: 0 }, target: { x: 0, y: 0 }, eyes: { x: 0, y: 0 }, pointerAt: -1e9, glanceAt: now0 + 2,
     hover: 0, hoverTarget: 0, happyUntil: 0, talkUntil: 0, hopAt: -1, lid: 1, lookUntil: 0, look: { x: 0, y: 0 },
   };
+  // 혼자 있을 때 몸짓. walk: 무대 바닥 위 자리(x 오른쪽+, z 카메라 쪽+)와 몸 방향, 걸을 길(plan)
+  const walk = { x: 0, z: 0, yaw: HOME, plan: [], amt: 0, speed: 0, phase: 0, fast: false };
+  const act = { name: null, at: 0, dur: 0, stopAt: -1, cues: [], last: null, nextAt: now0 + rand(8, 12) };
+  const pose = { y: 0, sq: 0, rx: 0, ry: 0, rz: 0, gaze: null, tap: [0, 0] };
   const pointer = { x: 0, y: 0 };
   let dirty = true;
 
@@ -388,6 +454,7 @@ export async function mount(stage, options = {}) {
     live.state = name;
     if (reduced) { dirty = true; render(); return; }
     const t = performance.now() / 1000;
+    settle(t);
     live.queue = [];
     if (first) live.queue.push({ mode: "text", lines: WORDS.hello, dur: 1.3 });
     if (name === "late") live.queue.push({ mode: "noise", dur: 0.5 });
@@ -396,15 +463,20 @@ export async function mount(stage, options = {}) {
     hop(t);
     live.nextWordAt = t + rand(15, 22);
   }
-  function poke() { // 무대를 누르면: 깡충 뛰고 웃는다
+  function poke() { // 무대를 누르면: 깡충 뛰고 웃는다(걷던 중이면 가운데로 돌아온다)
     const t = performance.now() / 1000;
+    settle(t);
     hop(t);
     live.happyUntil = t + 1.2;
     if (live.show) { live.queue = []; live.show = null; live.prev = null; }
     dirty = true;
     if (reduced) render();
   }
-  function talk(seconds) { live.talkUntil = performance.now() / 1000 + seconds; }
+  function talk(seconds) {
+    const t = performance.now() / 1000;
+    live.talkUntil = t + seconds;
+    if (seconds > 0) settle(t);
+  }
   // 잠깐 화면의 어느 쪽을 본다(x: 오른쪽 +, y: 아래 +, -1~1)
   function look(x, y, seconds = 1.2) {
     live.look = { x: clamp(x, -1, 1), y: clamp(y, -1, 1) };
@@ -426,6 +498,150 @@ export async function mount(stage, options = {}) {
     dirty = false;
   }
 
+  // ---- 혼자 있을 때 몸짓 ----
+  // 무대 폭에 꼭 맞춰 찍기 때문에 옆으로는 여유가 거의 없다. 그래서 산책은 무대 안쪽(뒤)으로 걸어 들어갔다가 나온다.
+  // 깊이 z에서 몸(헤드셋 귀덮개까지 반폭 약 0.95)이 무대 옆 가장자리에 닿지 않고 움직일 수 있는 가로 폭
+  function roomX(z) { return Math.max(0, (view.d - z) * view.half * camera.aspect * 0.97 - 1.0); }
+  // 발(바닥 높이)이 카메라 쪽으로 가장 많이 나온 곳의 z. 무대 아래 가장자리는 정면으로 선 발끝에 맞춰 찍혀 있다
+  function feetReach(yaw) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    let reach = -Infinity;
+    for (const f of soles) {
+      const xz = f.userData.xz;
+      for (let i = 0; i < xz.length; i += 2) {
+        const z = -(f.position.x + xz[i]) * s + (f.position.z + xz[i + 1]) * c;
+        if (z > reach) reach = z;
+      }
+    }
+    return reach;
+  }
+  const away = () => Math.hypot(walk.x, walk.z) > 0.01 || Math.abs(angDiff(HOME, walk.yaw)) > 0.01;
+  function strollPlan() {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const wide = roomX(0) > 0.4; // 가로로 넓은 무대면 옆으로도 거닌다
+    const z1 = -rand(0.75, 1.1);
+    const p1 = { x: side * Math.min(roomX(z1), wide ? 1.3 : 0.6) * rand(0.75, 1), z: z1 };
+    const plan = [p1, { yaw: HOME }, { wait: rand(1.4, 2.4) }]; // 안쪽에서 돌아서서 잠깐 둘러본다
+    const z2 = -rand(0.3, 0.7);
+    const p2 = { x: -side * Math.min(roomX(z2), 1.1) * rand(0.6, 1), z: z2 };
+    if (Math.abs(p2.x - p1.x) > 0.5) plan.push(p2);
+    plan.push({ x: 0, z: 0 }, { yaw: HOME });
+    return plan;
+  }
+  // 말을 하거나 눌리면 하던 몸짓을 그치고, 걷던 중이면 가운데(책상)로 서둘러 돌아온다
+  function settle(t) {
+    act.nextAt = Math.max(act.nextAt, t + rand(10, 16));
+    if (act.name && act.name !== "stroll" && act.stopAt < 0) act.stopAt = t;
+    if (walk.plan.length || away()) {
+      walk.plan = [{ x: 0, z: 0 }, { yaw: HOME }];
+      walk.fast = true;
+      act.name = "stroll"; act.cues = []; act.stopAt = -1;
+    }
+  }
+  function startAct(t) {
+    const bag = [["stroll", 4], ["stretch", 3], ["look", 2], ["hum", 2]].filter(([n]) => n !== act.last);
+    let r = Math.random() * bag.reduce((sum, [, w]) => sum + w, 0);
+    let name = bag[0][0];
+    for (const [n, w] of bag) { r -= w; if (r < 0) { name = n; break; } }
+    Object.assign(act, { name, at: t, stopAt: -1, cues: [] });
+    if (name === "stroll") { walk.plan = strollPlan(); walk.fast = false; act.dur = Infinity; }
+    else if (name === "stretch") { // 몸 풀기: 옆구리 왼쪽·오른쪽, 기지개, 부르르, 허리 돌리기, 깡충
+      act.dur = 6.9;
+      act.cues = [[3.0, (n) => { live.happyUntil = n + 1.7; }], [6.4, (n) => { hop(n); live.happyUntil = n + 0.9; }]];
+    } else if (name === "look") { // 두리번: 왼쪽, 오른쪽, 위를 보고 갸웃
+      act.dur = 3.8;
+      act.cues = [[0, () => look(-0.9, 0.05, 1.0)], [1.15, () => look(0.9, 0.1, 1.1)], [2.45, () => look(0.15, -0.6, 0.9)]];
+    } else { // 흥얼: 눈웃음으로 좌우로 흔들며 발장단
+      act.dur = 4.6;
+      act.cues = [[0, (n) => { live.happyUntil = n + 4.3; }]];
+    }
+  }
+  function endAct(t) {
+    act.last = act.name;
+    act.name = null;
+    act.nextAt = t + rand(9, 16);
+    walk.fast = false;
+  }
+  // 걸을 길을 한 마디씩: 그 자리로 몸을 돌려(제자리걸음) 걸어가거나, 서서 기다리거나, 정한 쪽으로 돈다
+  function walkStep(dt) {
+    const seg = walk.plan[0];
+    let go = 0, stepping = false;
+    if (seg && seg.wait != null) {
+      seg.wait -= dt;
+      if (seg.wait <= 0) walk.plan.shift();
+    } else if (seg) {
+      let want = seg.yaw ?? walk.yaw, dx = 0, dz = 0, dist = 0;
+      if (seg.yaw == null) {
+        const lim = roomX(seg.z);
+        dx = clamp(seg.x, -lim, lim) - walk.x; dz = seg.z - walk.z; dist = Math.hypot(dx, dz);
+        if (dist > 0.012) want = Math.atan2(-dz, dx);
+      }
+      const diff = angDiff(want, walk.yaw);
+      const turnMax = (walk.fast ? 3.6 : 2.4) * dt;
+      walk.yaw += clamp(diff, -turnMax, turnMax);
+      stepping = Math.abs(diff) > 0.015 || dist > 0.012;
+      if (dist > 0.012) {
+        // 안쪽(뒤)으로 갈 때는 돌아서면서 벌써 물러난다: 제자리에서 등을 돌리면 헤드셋 끝이 무대 옆에 닿는다
+        const turning = clamp(1 - Math.abs(diff) / 0.7, dz < -0.05 ? 0.4 : 0, 1);
+        go = (walk.fast ? 0.8 : 0.42) * turning * clamp(dist / 0.12 + 0.3, 0, 1);
+        walk.speed += (go - walk.speed) * ease(8, dt);
+        const s = Math.min(dist, walk.speed * dt);
+        walk.x += (dx / dist) * s; walk.z += (dz / dist) * s;
+      } else if (seg.yaw == null || Math.abs(diff) < 0.015) {
+        if (seg.yaw == null) { walk.x += dx; walk.z += dz; }
+        walk.plan.shift();
+      }
+    }
+    if (!go) walk.speed += (0 - walk.speed) * ease(8, dt);
+    walk.yaw = angDiff(walk.yaw, 0);
+    const lim = roomX(walk.z) + 0.02; // 무대 크기가 바뀌면 안쪽으로 살짝 당긴다
+    if (Math.abs(walk.x) > lim) walk.x += (clamp(walk.x, -lim, lim) - walk.x) * ease(6, dt);
+    walk.amt += ((stepping ? 1 : 0) - walk.amt) * ease(stepping ? 9 : 5, dt);
+    if (walk.amt > 0.01) walk.phase = (walk.phase + dt * (walk.fast ? 1.55 : 1.15)) % 1; // 한 바퀴에 두 걸음
+  }
+  // 지금 몸짓이 몸·발에 더할 양(pose)을 정한다
+  function moves(t, dt, talking) {
+    pose.y = pose.sq = pose.rx = pose.ry = pose.rz = 0;
+    pose.tap[0] = pose.tap[1] = 0;
+    pose.gaze = null;
+    if (!act.name && t >= act.nextAt) {
+      if (live.state && !talking && live.hopAt < 0 && !live.hoverTarget && t >= live.lookUntil) startAct(t);
+      else act.nextAt = t + 1.5;
+    }
+    walkStep(dt);
+    if (walk.amt > 0.3) pose.gaze = { x: 0, y: 0.25 }; // 걸을 때는 발치 앞을 본다
+    if (!act.name) return;
+    const e = t - act.at;
+    while (act.cues.length && e >= act.cues[0][0]) act.cues.shift()[1](t);
+    if (act.name === "stroll") {
+      if (!walk.plan.length && walk.amt < 0.04 && walk.speed < 0.01) endAct(t);
+      return;
+    }
+    let k = act.stopAt >= 0 ? 1 - (t - act.stopAt) / 0.35 : 1;
+    if (k <= 0 || e >= act.dur) { endAct(t); return; }
+    k *= smooth(e / 0.4) * smooth((act.dur - e) / 0.4);
+    if (act.name === "stretch") {
+      const l = hold(e, 0.2, 1.5), r = hold(e, 1.6, 2.9), up = hold(e, 3.0, 4.5, 0.3), tw = hold(e, 5.0, 6.4, 0.15);
+      pose.rx = 0.2 * (l - r); // 옆구리 늘이기: 기운 반대쪽 발을 살짝 든다
+      pose.tap[0] = 0.03 * l; pose.tap[1] = 0.03 * r;
+      pose.y = 0.075 * up; pose.sq = 0.07 * up; pose.rz = 0.08 * up; // 기지개: 길쭉해지며 위를 본다
+      if (up > 0.05) pose.gaze = { x: 0, y: -0.7 };
+      if (e > 4.5 && e < 4.95) pose.rx += 0.03 * Math.sin(e * 55) * (1 - (e - 4.5) / 0.45); // 부르르
+      pose.ry = 0.34 * Math.sin((TAU * (e - 5.0)) / 0.7) * tw; // 허리 돌리기
+    } else if (act.name === "look") {
+      pose.ry = 0.15 * live.gaze.x; // 고개를 더 크게 돌린다
+      pose.rx = 0.12 * hold(e, 2.35, 3.6);
+    } else {
+      const w = Math.sin((TAU * e) / 1.1);
+      pose.rx = 0.1 * w;
+      pose.y = 0.016 * Math.abs(w);
+      pose.rz = 0.035 * Math.sin((TAU * e) / 0.55);
+      pose.tap[0] = 0.035 * Math.max(0, w); pose.tap[1] = 0.035 * Math.max(0, -w);
+    }
+    pose.y *= k; pose.sq *= k; pose.rx *= k; pose.ry *= k; pose.rz *= k;
+    pose.tap[0] *= k; pose.tap[1] *= k;
+  }
+
   function step(t, dt) {
     // 얼굴 순서: 글자를 띄웠다가 눈으로 돌아오고, 가끔 상태 글자를 다시 띄운다
     if (live.show && t >= live.show.until) showNext(t);
@@ -440,8 +656,14 @@ export async function mount(stage, options = {}) {
       live.doubleBlink = !live.doubleBlink && Math.random() < 0.25;
       live.blinkAt = t + (live.doubleBlink ? 0.28 : rand(2.4, 5.8));
     }
+    // 몸짓(산책·몸 풀기 등)
+    const talking = t < live.talkUntil;
+    moves(t, dt, talking);
     // 시선: 커서가 움직이면 커서를, 가만히 있으면 이따금 여기저기(브리핑 줄 쪽, 보는 사람)를 본다
-    if (t < live.lookUntil) {
+    if (pose.gaze) {
+      live.target.x = pose.gaze.x;
+      live.target.y = pose.gaze.y;
+    } else if (t < live.lookUntil) {
       live.target.x = live.look.x;
       live.target.y = live.look.y;
     } else if (t - live.pointerAt < 3.5) {
@@ -464,7 +686,6 @@ export async function mount(stage, options = {}) {
     // 조용할 때는 가끔 졸린 눈
     const sleepy = live.state === "quiet" && Math.sin(t * 0.35) > 0.6 ? 0.55 : 1;
     live.lid += (sleepy - live.lid) * ease(3, dt);
-    const talking = t < live.talkUntil;
     if (talking) live.eyes.y += Math.sin(t * 18) * 0.04;
 
     // 몸: 숨쉬기, 고개 돌리기·끄덕임·갸웃, 점프
@@ -474,17 +695,38 @@ export async function mount(stage, options = {}) {
       const u = (t - live.hopAt) / 0.56;
       if (u >= 1) live.hopAt = -1;
       else if (u < 0.14) sq += -0.07 * Math.sin((Math.PI * u) / 0.14);
-      else if (u < 0.86) { const v = (u - 0.14) / 0.72; y += 0.15 * Math.sin(Math.PI * v); sq += 0.05 * Math.sin(Math.PI * v); }
+      else if (u < 0.86) { const v = (u - 0.14) / 0.72; y += 0.1 * Math.sin(Math.PI * v); sq += 0.03 * Math.sin(Math.PI * v); }
       else sq += -0.05 * Math.sin((Math.PI * (u - 0.86)) / 0.14);
     }
+    const lift = clamp(y / 0.1, 0, 1); // 그림자는 점프만 따른다
+    // 걸음: 한 바퀴(phase 0~1)에 두 걸음. 디딘 발 쪽으로 뒤뚱, 걸음마다 살짝 솟고, 걷는 쪽으로 몸을 숙인다
+    const wa = walk.amt, ph = walk.phase;
+    y += pose.y + 0.02 * wa * Math.abs(Math.sin(TAU * ph));
+    sq += pose.sq;
     pivot.position.y = BODY_Y + y;
-    const lift = clamp(y / 0.15, 0, 1);
     shadow.scale.set(0.82 * (1 - 0.25 * lift), 1.3 * (1 - 0.25 * lift), 1);
     mats.shadow.opacity = shadowAlpha * (1 - 0.45 * lift);
     pivot.scale.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
-    pivot.rotation.y = live.gaze.x * 0.42;
-    pivot.rotation.z = -live.gaze.y * 0.2 + (talking ? Math.sin(t * 9) * 0.025 : 0);
-    pivot.rotation.x = 0.05 * Math.sin(t * 0.6) - live.gaze.x * 0.06;
+    const gz = 1 - 0.85 * wa; // 걷는 동안에는 커서 쪽으로 고개를 덜 돌린다
+    pivot.rotation.y = live.gaze.x * 0.42 * gz + pose.ry;
+    pivot.rotation.z = -live.gaze.y * 0.2 * gz + (talking ? Math.sin(t * 9) * 0.025 : 0) + pose.rz
+      - 0.07 * clamp(walk.speed / 0.42, 0, 1);
+    pivot.rotation.x = 0.05 * Math.sin(t * 0.6) - live.gaze.x * 0.06 * gz + pose.rx + 0.06 * wa * Math.sin(TAU * ph);
+    turn.rotation.y = walk.yaw;
+    // 발: 든 발은 앞으로 내딛고(발끝을 들며), 디딘 발은 몸이 나아가는 만큼 뒤로 민다
+    const stride = (walk.speed / (walk.fast ? 1.55 : 1.15)) * 0.5;
+    soles.forEach((f, k) => {
+      const p = (ph + k * 0.5) % 1;
+      const s = p < 0.5 ? p * 2 : p * 2 - 1;
+      const up = p < 0.5 ? Math.sin(Math.PI * s) : 0;
+      const fwd = p < 0.5 ? -Math.cos(Math.PI * s) : Math.cos(Math.PI * s);
+      const rest = f.userData.rest;
+      f.position.set(rest.x + fwd * stride * 0.5, rest.y + up * 0.06 * wa + pose.tap[k], rest.z);
+      f.rotation.z = 0.18 * up * wa + 1.5 * pose.tap[k];
+    });
+    // 몸을 비스듬히 돌리거나 발을 앞으로 내디디면 발끝이 무대 아래로 나간다: 그만큼 한 발 물러선 자리에 그린다
+    const zr = soles.length ? Math.min(walk.z, frontReach - feetReach(walk.yaw)) : walk.z;
+    turn.position.set(walk.x, 0, zr);
     // 방송 중이면 마이크 끝과 귀 불빛이 천천히 숨쉰다
     const pulse = live.state === "onair" || live.state === "fresh" ? 0.78 + 0.22 * Math.sin(t * TAU * 0.9) : 0.6;
     mats.glow.color.set(colors.glow).multiplyScalar(talking ? 1.15 : pulse + 0.25);
@@ -558,6 +800,7 @@ export async function mount(stage, options = {}) {
       canvas.removeEventListener("webglcontextlost", onLost);
       geoms.forEach((g) => g.dispose());
       model.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+      soles.forEach((f) => f.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }));
       faceMesh.geometry.dispose();
       Object.values(mats).forEach((m) => m && m.dispose());
       face.dispose();
