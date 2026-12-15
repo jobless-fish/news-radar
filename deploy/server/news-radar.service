@@ -1,0 +1,41 @@
+# deploy/server-setup.sh가 @...@를 채워 /etc/systemd/system/에 둔다. 직접 고치지 말고 이 틀을 고친다.
+[Unit]
+Description=news-radar 수집기 (피드마다 2~5분, AI 키가 있으면 요약 15분마다)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=newsradar
+Group=newsradar
+WorkingDirectory=@VAR@
+# AI 키는 이 파일에만 있다(root만 읽음). 명령줄과 기록에는 나오지 않는다
+EnvironmentFile=-@ETC@/ai.env
+# 키가 있을 때만 AI 요약을 켠다. $$는 systemd가 아니라 sh에 넘기는 $다
+ExecStart=/bin/sh -c 'if [ -n "$${ANTHROPIC_API_KEY:-}" ]; then set -- --ai --ai-every 15; else set --; fi; exec "@PY@" -m newsradar --config "@SRC@/feeds.toml" --db "@VAR@/db/news.db" run "$$@"'
+Restart=on-failure
+RestartSec=30
+# SIGTERM을 받으면 진행 중인 수집 한 바퀴를 마치고 끝낸다
+TimeoutStopSec=60
+# 같은 서버의 허브를 방해하지 않게: 낮은 우선순위와 상한
+Nice=10
+CPUQuota=50%
+MemoryHigh=200M
+MemoryMax=300M
+UMask=0022
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+ReadWritePaths=@VAR@
+
+[Install]
+WantedBy=multi-user.target

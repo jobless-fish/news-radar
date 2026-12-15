@@ -1,4 +1,4 @@
-"""GitHub Pages 데모: run --once 한 바퀴, 공개용 제목 가리기, 정적 사이트 내보내기."""
+"""GitHub Pages 데모: run --once 한 바퀴, 공개용 제목 가리기, 정적 사이트 내보내기, 상시 서버용 바꿔 끼우기."""
 
 import json
 
@@ -9,7 +9,7 @@ from newsradar import dashboard
 from newsradar.cli import run_once
 from newsradar.config import Feed
 from newsradar.dashboard import HIDDEN_TITLE
-from newsradar.site import export_site
+from newsradar.site import export_site, publish_site
 
 FEEDS = (
     Feed(id="a", outlet="가나일보", url="https://feeds.example.com/a.xml"),
@@ -101,3 +101,26 @@ def test_display_titles_hide(make_rig):
     assert dashboard.display_titles(conn, [s], T0 + 600, hide) == {s: "공개 제목"}  # 사진 제목은 건너뛴다
     assert dashboard.display_titles(conn, [s], T0 + 60, hide) == {s: "[포토] 현장"}  # 일반 제목을 보기 전
     assert dashboard.display_titles(conn, [s], T0, hide) == {s: HIDDEN_TITLE}  # 막힌 기사만 봤을 때
+
+
+def test_publish_site_swaps_link(make_rig, tmp_path):
+    rig = make_rig(feeds=FEEDS)
+    serve(rig, T0)
+    run_once(rig.conn, rig.config, rig.collector, None, clock=rig.clock)
+    out = tmp_path / "www" / "site"
+    out.mkdir(parents=True)
+    (out / "old.txt").write_text("예전 방식으로 만든 진짜 폴더")
+    info = publish_site(rig.conn, out, rig.clock.t, cadence_s=60, live=True)
+    assert out.is_symlink() and not (out / "old.txt").exists()
+    first = out.resolve()
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert '<meta name="newsradar-live" content="1">' in html and '<meta name="newsradar-static" content="60">' in html
+    assert info["live"] is True and json.loads((out / "data" / "site.json").read_text(encoding="utf-8"))["live"]
+    publish_site(rig.conn, out, rig.clock.t + 60, cadence_s=60, live=True)
+    assert out.resolve() != first and not first.exists()  # 지난 폴더는 지운다
+    assert sorted(p.name for p in out.parent.iterdir() if not p.name.startswith(".site-")) == ["site"]
+    assert len([p for p in out.parent.iterdir() if p.name.startswith(".site-")]) == 1  # 지금 폴더 하나만
+    assert (out / "data" / "overview-6.json").exists()
+    # 데모용(live가 아님)에는 서버 안내를 달지 않는다
+    export_site(rig.conn, tmp_path / "demo", rig.clock.t, cadence_s=300)
+    assert "newsradar-live" not in (tmp_path / "demo" / "index.html").read_text(encoding="utf-8")

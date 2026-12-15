@@ -1,0 +1,12 @@
+# deploy/server-setup.sh가 @...@를 채워 /etc/systemd/system/에 둔다. 직접 고치지 말고 이 틀을 고친다.
+[Unit]
+Description=news-radar 자동 반영 (GitHub main을 받아 다시 설치, 실패하면 되돌림)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=NR_SRC=@SRC@
+ExecStart=/bin/bash "@SRC@/deploy/server-update.sh"
+TimeoutStartSec=15min
+Nice=10

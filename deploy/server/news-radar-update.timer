@@ -1,0 +1,10 @@
+[Unit]
+Description=news-radar 자동 반영 10분마다
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

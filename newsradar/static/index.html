@@ -57,11 +57,15 @@
           <input type="range" id="at" aria-labelledby="at-label" step="300">
           <output id="at-out" for="at"></output>
         </div>
-        <div class="filter seg-group" role="group" aria-label="범위">
-          <button type="button" class="seg" data-hours="3" aria-pressed="false">3시간</button>
-          <button type="button" class="seg" data-hours="6" aria-pressed="true">6시간</button>
-          <button type="button" class="seg" data-hours="12" aria-pressed="false">12시간</button>
-          <button type="button" class="seg" data-hours="24" aria-pressed="false">24시간</button>
+        <div class="filter" id="hours-filter">
+          <span class="filter-label" id="hours-label">그래프 범위</span>
+          <div class="seg-group" role="group" aria-labelledby="hours-label" aria-describedby="hours-help">
+            <button type="button" class="seg" data-hours="3" aria-pressed="false">3시간</button>
+            <button type="button" class="seg" data-hours="6" aria-pressed="true">6시간</button>
+            <button type="button" class="seg" data-hours="12" aria-pressed="false">12시간</button>
+            <button type="button" class="seg" data-hours="24" aria-pressed="false">24시간</button>
+          </div>
+          <span class="sr-only" id="hours-help"></span>
         </div>
       </section>
     </header>
@@ -108,14 +112,14 @@
       </section>
 
       <!-- HOT 이슈: 지금 뜨는 묶음 자세히 -->
-      <section class="view" id="view-hot" data-view="hot" hidden>
+      <section class="view fill-view" id="view-hot" data-view="hot" hidden>
         <div class="toolbar" id="hot-filters" aria-label="묶음 거르기"></div>
-        <section class="card" aria-labelledby="hot-board-title">
+        <section class="card fill" aria-labelledby="hot-board-title">
           <div class="card-head">
             <h2 id="hot-board-title">지금 뜨는 묶음</h2>
             <p class="sub" id="hot-board-sub"></p>
           </div>
-          <div id="hot-board"></div>
+          <div id="hot-board" class="scroll"></div>
           <!-- 고른 묶음의 언론사별 확산: 순위표에서 그 묶음 바로 아래에 펼쳐 넣는다 -->
           <div class="detail-box" id="hot-detail" hidden>
             <p class="detail-title" id="hot-story-title">언론사별 확산 · 어느 언론사가 언제 다뤘는지, 수집기가 언제 봤는지</p>
@@ -125,67 +129,73 @@
       </section>
 
       <!-- 카테고리 HOT -->
-      <section class="view" id="view-category" data-view="category" hidden>
+      <section class="view fill-view" id="view-category" data-view="category" hidden>
         <div class="toolbar">
           <p class="note" id="cat-note"></p>
-          <button type="button" class="btn table-toggle" data-target="category" aria-pressed="false">표로 보기</button>
-        </div>
-        <div id="cat-grid"></div>
-        <details class="method card">
-          <summary>카테고리는 이렇게 정합니다</summary>
-          <ul>
+          <div class="tools">
+            <details class="pop" id="cat-method">
+              <summary class="btn">분류 기준</summary>
+              <div class="pop-panel">
+                <p class="pop-title">카테고리는 이렇게 정합니다</p>
+                <ul>
             <li>언론사가 피드에 붙인 분류(경향신문·이데일리·SBS·오마이뉴스의 분류 태그, 조선일보·매일경제·머니투데이의 기사 주소 경로)를 정치·경제·사회·국제·IT·과학·문화·연예·스포츠 일곱 갈래로 맞춥니다.</li>
             <li>묶음의 카테고리는 분류를 가진 기사들의 다수결입니다. 언론사마다 한 표입니다.</li>
             <li>분류를 주지 않는 언론사(연합뉴스·뉴시스·세계일보·한국경제·노컷뉴스·전자신문 등)의 기사는 그 기사가 든 묶음의 카테고리를 따릅니다. 그래도 모르면 "분류 없음"입니다.</li>
             <li>화제도 비중: 두 곳 이상이 다룬 묶음의 화제도(기사마다 30분에 절반씩 줄어드는 점수의 합)를 카테고리별로 더한 몫입니다. 사진 기사는 세지 않습니다.</li>
-          </ul>
-        </details>
+                </ul>
+              </div>
+            </details>
+            <button type="button" class="btn table-toggle" data-target="category" aria-pressed="false">표로 보기</button>
+          </div>
+        </div>
+        <div id="cat-grid" class="scroll"></div>
       </section>
 
       <!-- 이슈 흐름 -->
-      <section class="view" id="view-flow" data-view="flow" hidden>
-        <section class="card" aria-labelledby="flow-title">
+      <section class="view fill-view" id="view-flow" data-view="flow" hidden>
+        <section class="card fill" aria-labelledby="flow-title">
           <div class="card-head">
             <h2 id="flow-title">이슈였던 구간</h2>
             <p class="sub" id="flow-sub"></p>
             <button type="button" class="btn table-toggle" data-target="timeline" aria-pressed="false">표로 보기</button>
           </div>
-          <div id="flow-timeline"></div>
+          <div id="flow-timeline" class="scroll"></div>
         </section>
       </section>
 
       <!-- 언론사별 보도 -->
-      <section class="view" id="view-outlets" data-view="outlets" hidden>
-        <section class="card" aria-labelledby="activity-title">
+      <section class="view fill-view" id="view-outlets" data-view="outlets" hidden>
+        <section class="card fill" aria-labelledby="activity-title">
           <div class="card-head">
             <h2 id="activity-title">언론사 × 시간</h2>
             <p class="sub">정시마다 기사 시각 기준으로 센 기사 수와, 기사 시각부터 수집기가 처음 본 시각까지의 피드 지연</p>
             <button type="button" class="btn table-toggle" data-target="activity" aria-pressed="false">표로 보기</button>
           </div>
-          <div id="activity"></div>
+          <div id="activity" class="scroll"></div>
         </section>
       </section>
 
       <!-- 수집 상태 -->
-      <section class="view" id="view-feeds" data-view="feeds" hidden>
-        <section class="card" aria-labelledby="feeds-title">
+      <section class="view fill-view" id="view-feeds" data-view="feeds" hidden>
+        <section class="card fill" aria-labelledby="feeds-title">
           <div class="card-head">
             <h2 id="feeds-title">피드별 수집</h2>
             <p class="sub">마지막 수집과 최근 24시간 기록</p>
           </div>
-          <div id="feeds"></div>
+          <div id="feeds" class="scroll"></div>
         </section>
       </section>
     </main>
 
-    <footer class="foot" id="foot">
+    <details class="foot" id="foot">
+      <summary>판정 기준과 이 페이지 안내</summary>
       <p>기사 원문은 각 언론사에 있습니다.
       이슈는 최근 1시간에 기사를 낸 언론사 가운데 <span id="rule">30%(최소 3곳)</span> 이상이 다룬 묶음입니다.
       정각 직후 한꺼번에 나온 보도자료는 출처 하나로, 사진 기사는 세지 않습니다.</p>
       <p id="static-note" hidden>이 페이지는 GitHub Actions가 정해진 간격으로 수집·판정과 AI 요약을 돌려 만든 정적 데모입니다.
       지난 시각 보기는 <code>news-radar serve</code>에서 쓸 수 있습니다.
       재배포 금지 고지가 있는 언론사(연합뉴스)의 기사 제목은 싣지 않고 원문 링크만 남깁니다.</p>
-    </footer>
+    </details>
   </div>
   <div id="tip" class="tip" role="tooltip" hidden></div>
 </div>

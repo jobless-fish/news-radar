@@ -36,6 +36,8 @@
   --seq-4: #4f86c9;
   --seq-5: #285388;
   --seq-6: #183a61;
+  --scroll-thumb: #cfcfcf;
+  --scroll-thumb-hover: #a8a8a8;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -70,6 +72,8 @@
     --seq-4: #4e7fb8;
     --seq-5: #83b2ed;
     --seq-6: #acd4ff;
+    --scroll-thumb: #474747;
+    --scroll-thumb-hover: #666666;
   }
 }
 :root[data-theme="dark"] .viz-root {
@@ -104,6 +108,8 @@
   --seq-4: #4e7fb8;
   --seq-5: #83b2ed;
   --seq-6: #acd4ff;
+  --scroll-thumb: #474747;
+  --scroll-thumb-hover: #666666;
 }
 
 * { box-sizing: border-box; }
@@ -129,6 +135,18 @@ a { color: var(--accent); text-underline-offset: 2px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 code { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+/* 스크롤 막대는 얇게, 바탕과 같은 결로: 칸 안에서 스크롤돼도 지저분하지 않게.
+   크롬·사파리는 화살표 없는 막대를 직접 그리고, 그 규칙이 없는 브라우저(파이어폭스)는 표준 속성으로 */
+.viz-root ::-webkit-scrollbar { width: 10px; height: 10px; }
+.viz-root ::-webkit-scrollbar-button { display: none; }
+.viz-root ::-webkit-scrollbar-track, .viz-root ::-webkit-scrollbar-corner { background: transparent; }
+.viz-root ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border: 3px solid transparent; border-radius: 10px;
+  background-clip: padding-box; }
+.viz-root :hover::-webkit-scrollbar-thumb { background-color: var(--scroll-thumb-hover); }
+@supports not selector(::-webkit-scrollbar) {
+  .viz-root, .viz-root * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+  .viz-root :hover { scrollbar-color: var(--scroll-thumb-hover) transparent; }
+}
 .skip { position: absolute; left: -9999px; top: 8px; z-index: 20; background: var(--surface-1); padding: 8px 12px;
   border: 1px solid var(--border); border-radius: 6px; }
 .skip:focus { left: 8px; }
@@ -186,7 +204,7 @@ code { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .filter-label { color: var(--text-secondary); white-space: nowrap; }
 #at { width: clamp(120px, 20vw, 260px); min-width: 0; accent-color: var(--accent); }
 #at-out { min-width: 9.5em; font-variant-numeric: tabular-nums; }
-.seg-group { gap: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 3px; }
+.seg-group { display: inline-flex; gap: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 3px; }
 .seg { border: 1px solid transparent; background: none; border-radius: 4px; padding: 4px 12px; cursor: pointer;
   white-space: nowrap; color: var(--text-secondary); }
 .seg:hover { color: var(--text-primary); }
@@ -413,7 +431,9 @@ body.loading main { opacity: 0.55; }
 .cat-share { margin-left: auto; text-align: right; line-height: 1.15; }
 .cat-share b { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .cat-share small { display: block; font-size: 12px; color: var(--text-secondary); }
-.cat-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-secondary); }
+.cat-stats { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--text-secondary); width: max-content;
+  max-width: 100%; }
+.cat-stats .delta { font-size: 12.5px; }
 .cat-stats b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .cat-spark svg { display: block; width: 100%; overflow: visible; }
 .cat-spark .axis-row { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-3); margin-top: 3px; }
@@ -424,9 +444,17 @@ body.loading main { opacity: 0.55; }
 .cat-list .hv { color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; flex: none; }
 .cat-list .issue-dot { color: var(--accent); flex: none; font-size: 12px; }
 .cat-card .more { align-self: flex-start; }
-.method { font-size: 13px; color: var(--text-secondary); padding: 12px 18px; }
-.method summary { cursor: pointer; color: var(--text-primary); font-weight: 600; }
-.method ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.pop { position: relative; }
+.pop > summary { list-style: none; display: inline-block; }
+.pop > summary::-webkit-details-marker { display: none; }
+.pop > summary::after { content: " ▾"; color: var(--text-3); }
+.pop[open] > summary { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
+.pop-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(520px, 80vw); max-height: 60vh;
+  overflow: auto; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22); font-size: 13px; color: var(--text-secondary); }
+.pop-title { color: var(--text-primary); font-weight: 600; }
+.pop-panel ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 
 /* ---- 확산 그림과 흐름 그림 (SVG) ---- */
 svg text { fill: var(--text-secondary); font-size: 12px; }
@@ -529,9 +557,45 @@ table.data .s { color: var(--text-secondary); white-space: nowrap; }
 .off-feeds { margin-top: 18px; }
 .off-feeds h3 { font-size: 14px; margin-bottom: 8px; }
 .off-feeds td.why { white-space: normal; color: var(--text-secondary); min-width: 280px; }
-.foot { margin-top: 22px; color: var(--text-secondary); font-size: 12.5px; }
+.foot { margin-top: 18px; color: var(--text-secondary); font-size: 12.5px; }
+.foot summary { cursor: pointer; width: max-content; max-width: 100%; }
+.foot summary:hover { color: var(--text-primary); }
+.foot[open] summary { margin-bottom: 6px; }
 .foot p + p { margin-top: 6px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- 데스크톱: 페이지 전체는 스크롤하지 않는다. 본문 칸이 창 높이를 채우고 큰 카드 안에서만 스크롤 ---- */
+@media (min-width: 861px) and (min-height: 520px) {
+  .main-col { height: 100vh; display: flex; flex-direction: column; padding-bottom: 12px; }
+  .main-col > * { flex: none; }
+  /* 초점 테두리가 잘리지 않게 4px 여유를 두고(오른쪽은 칸 스크롤 막대 자리까지), 정말 안 들어갈 때만 본문 칸이 스크롤 */
+  .main-col > main { flex: 1 1 auto; min-height: 0; overflow: hidden auto; padding: 4px 14px 4px 4px; margin: -4px -14px -4px -4px; }
+  .foot { margin-top: 8px; max-height: 40vh; overflow-y: auto; }
+  .fill-view { height: 100%; display: flex; flex-direction: column; gap: 14px; }
+  .fill-view > * { flex: none; }
+  .fill-view > .fill, .fill-view > .scroll { flex: 1 1 auto; min-height: 0; }
+  .fill { display: flex; flex-direction: column; padding-bottom: 10px; }
+  .fill > * { flex: none; }
+  /* 스크롤 막대 자리를 미리 비워 두면 막대가 생겨도 그림 폭이 바뀌지 않는다. 막대는 카드 오른쪽 테두리 가까이 */
+  .fill > .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-gutter: stable; margin-right: -14px; }
+  .fill-view > .scroll { overflow: auto; scrollbar-gutter: stable; margin-right: -12px; }
+  .scroll .table-wrap { overflow: visible; }  /* 가로도 같은 칸에서 스크롤해야 표 머리가 붙어 있다 */
+  /* 표 머리는 스크롤해도 위에 붙어 있게 (겹친 선은 그림자로) */
+  .scroll .board thead th, .scroll table.data thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-1);
+    border-bottom: 0; box-shadow: inset 0 -1px 0 var(--grid); }
+  .scroll .board thead th { padding-top: 2px; }
+  .scroll .heat > .h-col, .scroll .heat > span:first-child { position: sticky; top: 0; z-index: 2; background: var(--surface-1);
+    align-self: stretch; padding-bottom: 4px; }
+  .scroll > .legend:first-child { position: sticky; top: 0; z-index: 2; background: var(--surface-1); margin-bottom: 0;
+    padding-bottom: 8px; }
+  .scroll .gantt .axis-cell, .scroll .gantt .axis-pad { position: sticky; bottom: 0; background: var(--surface-1); }
+  .board tbody tr { scroll-margin-top: 36px; }
+  /* 카테고리 카드: 넓은 화면에서는 4칸 × 2줄로 한 화면에 */
+  #cat-grid { padding-bottom: 2px; }
+}
+@media (min-width: 1320px) and (min-height: 520px) {
+  .cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 
 .mobile-asof { display: none; color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
 

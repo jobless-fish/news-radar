@@ -11,7 +11,9 @@ const HOUR = 3600;
 const STATIC_META = document.querySelector('meta[name="newsradar-static"]');
 const STATIC = STATIC_META ? Number(STATIC_META.content) || 900 : 0;
 const AI_EVERY = Number(document.querySelector('meta[name="newsradar-ai-every"]')?.content) || 0;
-const REFRESH_MS = STATIC ? 120_000 : 60_000;
+// 상시 서버용 정적 파일: 수집은 서버의 run이 계속 하고, 화면 파일은 STATIC초마다 다시 만든다
+const LIVE = Boolean(document.querySelector('meta[name="newsradar-live"]'));
+const REFRESH_MS = STATIC && !LIVE ? 120_000 : 60_000;
 const num = new Intl.NumberFormat("ko-KR");
 const UNCLASSIFIED = "분류 없음";
 // 카테고리 순서와 색 번호는 고정: 순위가 바뀌어도 색은 카테고리를 따라간다 (c1~c7, 분류 없음은 c0)
@@ -38,6 +40,7 @@ const state = {
   selected: null,
   autoSelected: true,
   hotOpen: true, // HOT 이슈에서 고른 묶음의 상세를 펼쳤는지
+  reveal: false, // 고른 줄을 HOT 순위표 칸 안에서 보이게 옮겨야 하는지
   storyPending: null,
   only: "all", // HOT 이슈: all | issue
   cat: null, // HOT 이슈: 고른 카테고리
@@ -123,7 +126,12 @@ function tickLabel(t) {
 
 const tip = $("tip");
 function showTip(lines, x, y) {
-  tip.replaceChildren(...lines.filter(Boolean).map(([cls, text]) => h("div", { class: cls, text })));
+  const shown = lines.filter(Boolean);
+  if (!shown.length) {
+    hideTip();
+    return;
+  }
+  tip.replaceChildren(...shown.map(([cls, text]) => h("div", { class: cls, text })));
   tip.hidden = false;
   const r = tip.getBoundingClientRect();
   let left = x + 14;
@@ -220,12 +228,14 @@ function select(id, view, over = {}) {
   state.hotOpen = (view ?? state.view) === "hot" && same && state.view === "hot" ? !state.hotOpen : true;
   state.selected = id;
   state.autoSelected = false;
+  state.reveal = true;
   if (view && view !== state.view) {
     go(view, over);
   } else {
     writeHash();
     renderSelection();
   }
+  revealSelected();
   loadStory();
 }
 
@@ -259,6 +269,7 @@ function readHash() {
   }
   const story = Number(q.get("story"));
   if (Number.isInteger(story) && story > 0) {
+    state.reveal = state.reveal || state.selected !== story;
     state.selected = story;
     state.autoSelected = false;
   }
@@ -274,9 +285,44 @@ function go(view, over = {}) {
   history.pushState(null, "", hashFor());
   hideTip();
   renderAll();
+  for (const el of [$("main"), ...document.querySelectorAll("main .scroll")]) el.scrollTop = 0; // 새 화면은 맨 위부터
   renderStories();
   $("main").focus({ preventScroll: true });
   window.scrollTo(0, 0);
+}
+
+// HOT 순위표는 카드 안에서 스크롤된다: 고른 줄과 펼친 상세가 보이도록 그 칸만 옮긴다
+function revealSelected() {
+  const box = $("hot-board");
+  if (state.view !== "hot" || box.scrollHeight <= box.clientHeight + 1) return;
+  if (hotDetail.classList.contains("loose") && !hotDetail.hidden) {
+    box.scrollTop = 0;
+    return;
+  }
+  const row = box.querySelector(":scope > table > tbody > tr.selected");
+  if (!row) return;
+  const head = box.querySelector(":scope > table > thead")?.getBoundingClientRect().height ?? 0;
+  const b = box.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  const top = b.top + head;
+  // 상세를 펼쳤으면 그 줄을 칸 맨 위로(상세는 칸 높이만큼 길다), 접었으면 줄만 보이게
+  const end = hotDetail.hidden ? r.bottom : hotDetail.getBoundingClientRect().bottom;
+  if (r.top < top || end > b.bottom) box.scrollTop += hotDetail.hidden && r.top >= top ? end - b.bottom + 4 : r.top - top - 2;
+}
+
+// 3·6·12·24시간이 바꾸는 것: 그래프의 가로(시간) 범위뿐. 순위와 숫자 칸은 늘 최근 1시간
+const RANGE_HELP = {
+  overview: (n) => [`아래 '카테고리 흐름' 그래프를 지난 ${n}시간으로 그립니다.`,
+    "요약 숫자·HOT 이슈 TOP 5·카테고리 비중은 늘 최근 1시간 기준입니다."],
+  hot: (n) => [`'화제도 추이' 칸의 작은 그래프를 지난 ${n}시간으로 그립니다.`,
+    "순위·출처 수·화제도는 늘 최근 1시간 기준입니다."],
+  category: (n) => [`카드마다 있는 기사 수 막대를 지난 ${n}시간으로 그립니다.`,
+    "화제도 비중·이슈·묶음 수는 늘 최근 1시간 기준입니다."],
+  flow: (n) => [`지난 ${n}시간 동안 이슈였던 구간을 그립니다.`],
+  outlets: (n) => [`지난 ${n}시간을 정시마다 나눠 언론사별 기사 수를 셉니다.`],
+};
+function rangeHelp() {
+  return RANGE_HELP[state.view]?.(state.hours) ?? [];
 }
 
 /* ---------- 그리기 ---------- */
@@ -304,13 +350,16 @@ function renderChrome() {
   for (const b of document.querySelectorAll("[data-hours]")) {
     b.setAttribute("aria-pressed", String(Number(b.dataset.hours) === state.hours));
   }
+  $("hours-filter").hidden = !RANGE_HELP[state.view];
+  $("hours-help").textContent = rangeHelp().join(" ");
   const d = state.data;
   if (!d) return;
   const asof = `${full(d.at)} 기준`;
   $("asof").textContent = asof;
   const late = STATIC && Math.floor(Date.now() / 1000) - d.at > staleAfter();
-  const mode = STATIC
-    ? `자동 갱신 데모 · ${Math.round(STATIC / 60)}분마다 수집${AI_EVERY && d.ai?.seen ? ` · AI 요약 ${Math.round(AI_EVERY / 60)}분마다` : ""}`
+  const aiEvery = AI_EVERY && d.ai?.seen ? ` · AI 요약 ${Math.round(AI_EVERY / 60)}분마다` : "";
+  const mode = LIVE ? `실시간 수집 · 화면 ${Math.round(STATIC / 60)}분마다 갱신${aiEvery}`
+    : STATIC ? `자동 갱신 데모 · ${Math.round(STATIC / 60)}분마다 수집${aiEvery}`
     : state.live ? "실시간 · 1분마다 갱신" : "지난 시각 보기";
   $("mode").textContent = mode;
   $("mobile-asof").textContent = `${asof} · ${mode}`;
@@ -370,9 +419,14 @@ function renderSelection() {
 function renderStories() {
   if (!state.data) return;
   if (state.view === "hot" && !hotDetail.hidden) renderStory(hotStory);
+  if (state.reveal && !state.storyPending) {
+    state.reveal = false;
+    revealSelected();
+  }
 }
 
 function staleAfter() {
+  if (LIVE) return Math.max(5 * STATIC, 600); // 서버 타이머는 제때 돈다: 10분 넘게 그대로면 알린다
   return Math.max(3 * STATIC, 1800); // GitHub 예약 실행은 자주 몇 분씩 늦는다
 }
 
@@ -388,7 +442,7 @@ function renderBanner() {
   }
   if (d && STATIC) { // 정적 데모: 페이지를 마지막으로 만든 지 오래되면 알린다
     const now = Math.floor(Date.now() / 1000);
-    banner.replaceChildren(`자동 수집이 늦어지고 있습니다. 마지막 갱신은 ${full(d.at)}(${ago(d.at, now)})입니다.`);
+    banner.replaceChildren(`${LIVE ? "화면 갱신이 멈춰 있습니다" : "자동 수집이 늦어지고 있습니다"}. 마지막 갱신은 ${full(d.at)}(${ago(d.at, now)})입니다.`);
     banner.hidden = now - d.at <= staleAfter();
     return;
   }
@@ -576,11 +630,11 @@ function renderWave() {
   const narrow = innerWidth <= 860;
   // 개요가 한 화면에 들어오도록 남은 높이만큼 그린다 (너무 낮거나 높지 않게)
   const axisH = 22;
-  const top = box.getBoundingClientRect().top + scrollY;
+  const top = box.getBoundingClientRect().top + scrollY + $("main").scrollTop;
   const px = (el, prop) => parseFloat(getComputedStyle(el)[prop]) || 0;
   const card = box.closest(".card");
   const below = px(card, "paddingBottom") + px(card, "borderBottomWidth") + px(box.closest(".main-col"), "paddingBottom") + 2;
-  const H = narrow ? 180 : Math.round(Math.min(320, Math.max(100, innerHeight - top - axisH - below)));
+  const H = narrow ? 180 : Math.round(Math.min(320, Math.max(72, innerHeight - top - axisH - below)));
   const maxT = Math.max(...totals, 1);
   const scale = (H - 8) / maxT;
   const xs = idx.map((_, k) => (idx.length === 1 ? W / 2 : (k / (idx.length - 1)) * W));
@@ -846,10 +900,17 @@ function aiBadge() {
 }
 function pickButton(r, view, over) {
   const lb = labelOf(r.story_id);
-  return h("button", { type: "button", class: "pick", title: lb ? `${lb.name} (대표 제목: ${r.title})` : r.title,
+  const text = h("span", { class: "pick-text", text: lb ? lb.name : r.title });
+  const btn = h("button", { type: "button", class: "pick", "aria-label": lb ? `${lb.name} (AI 이름, 대표 제목: ${r.title})` : null,
     "aria-pressed": String(r.story_id === state.selected), onclick: () => select(r.story_id, view, over) },
-  lb ? h("span", { class: "pick-text", text: lb.name }) : h("span", { class: "pick-text", text: r.title }),
-  lb ? aiBadge() : null);
+  text, lb ? aiBadge() : null);
+  bindTip(btn, () => titleTip(text, lb, r.title));
+  return btn;
+}
+// 말줄임으로 잘린 제목만 말풍선에 전부 보인다. AI 이름이면 대표 제목도 함께
+function titleTip(textEl, lb, title) {
+  if (lb) return [T(lb.name), L(`대표 제목: ${title}`)];
+  return textEl.scrollWidth > textEl.clientWidth + 1 ? [T(title)] : [];
 }
 function labelBody(lb, title) {
   return h("div", { class: "ai-label" },
@@ -999,12 +1060,19 @@ function renderCategories() {
     const muted = r.category === UNCLASSIFIED;
     const rank = ranked.indexOf(r) + 1;
     const diff = r.articles_1h - r.articles_prev_1h;
-    const stats = h("div", { class: "cat-stats" },
+    // 한 줄에 들어가게 짧게 쓰고, 그 전 1시간 값은 말풍선으로
+    const stats = h("div", { class: "cat-stats", tabindex: 0 },
       h("span", {}, "이슈 ", h("b", { text: r.issues })),
       h("span", {}, "묶음 ", h("b", { text: r.stories })),
-      h("span", {}, "최근 1시간 기사 ", h("b", { text: num.format(r.articles_1h) })),
-      prevKnown ? h("span", { class: `delta${diff > 0 ? " up" : ""}`,
-        text: `${diff > 0 ? "▲" : diff < 0 ? "▼" : "·"}${Math.abs(diff)} (그 전 1시간 ${r.articles_prev_1h})` }) : null);
+      h("span", {}, "1시간 기사 ", h("b", { text: num.format(r.articles_1h) }),
+        prevKnown ? h("span", { class: `delta${diff > 0 ? " up" : ""}`,
+          text: ` ${diff > 0 ? "▲" : diff < 0 ? "▼" : "·"}${Math.abs(diff)}` }) : null));
+    bindTip(stats, () => [
+      V(`최근 1시간 기사 ${num.format(r.articles_1h)}건`),
+      prevKnown ? L(`그 전 1시간 ${num.format(r.articles_prev_1h)}건 (${diff > 0 ? "+" : ""}${num.format(diff)})`)
+        : L("수집을 시작한 지 두 시간이 안 돼 그 전 1시간과는 견주지 않습니다"),
+      L(`이슈 ${r.issues}개 · 두 곳 이상이 다룬 묶음 ${r.stories}개`),
+    ]);
     const list = r.top.length
       ? h("ol", { class: "cat-list" }, r.top.map((t, i) => h("li", {},
         h("span", { class: "rk", text: i + 1 }),
@@ -1111,9 +1179,10 @@ function renderTimeline(box, sub, { table = false } = {}) {
   for (const st of stories) {
     const lb = labelOf(st.story_id);
     const name = h("button", { type: "button", class: `lane-name${st.story_id === state.selected ? " selected" : ""}`,
-      text: lb ? lb.name : st.title, title: lb ? `${lb.name} (대표 제목: ${st.title})` : st.title,
+      text: lb ? lb.name : st.title, "aria-label": lb ? `${lb.name} (AI 이름, 대표 제목: ${st.title})` : null,
       "aria-pressed": String(st.story_id === state.selected),
       onclick: () => select(st.story_id, "hot", { cat: null, only: "all" }) });
+    bindTip(name, () => titleTip(name, lb, st.title));
     const svg = s("svg", { width: trackW, height: laneH, viewBox: `0 0 ${trackW} ${laneH}`, role: "img",
       "aria-label": `${st.title}: 첫 판정 ${hm(st.first_flagged_at)}, 이슈 ${dur(st.issue_s)}` });
     const y = laneH / 2;
@@ -1151,7 +1220,7 @@ function renderTimeline(box, sub, { table = false } = {}) {
     axis.append(s("text", { x: tx, y: 16, "text-anchor": tx < 20 ? "start" : tx > trackW - 20 ? "end" : "middle",
       text: tickLabel(t) }));
   }
-  grid.append(axis);
+  grid.append(h("span", { class: "axis-pad", "aria-hidden": "true" }), axis); // 축 왼쪽 칸: 고정된 축이 줄 이름을 반만 가리지 않게
   const legend = h("div", { class: "legend" },
     h("span", {}, h("i", { class: "key-dot muted" }), "첫 기사"),
     h("span", {}, h("i", { class: "key-line" }), "판정까지"),
@@ -1296,7 +1365,8 @@ function renderFeeds() {
       h("th", { class: "r", text: "오류" }), h("th", { class: "r", text: "새 기사" }),
       h("th", { class: "r", text: "지연 중앙값 / 90%" }))),
     h("tbody", {}, rows))),
-  STATIC ? h("p", { class: "note scale", text: `공개 데모는 ${Math.round(STATIC / 60)}분마다 모든 피드를 한 번씩 받습니다. "주기"는 수집기가 계산한 값입니다.` }) : null,
+  LIVE ? h("p", { class: "note scale", text: "피드마다 수집기가 계산한 \"주기\"(2~5분)로 받습니다." })
+    : STATIC ? h("p", { class: "note scale", text: `공개 데모는 ${Math.round(STATIC / 60)}분마다 모든 피드를 한 번씩 받습니다. "주기"는 수집기가 계산한 값입니다.` }) : null,
   off.length ? h("section", { class: "off-feeds", "aria-labelledby": "off-title" },
     h("h3", { id: "off-title" }, h("span", { class: "state off", text: `꺼 둔 피드 ${off.length}곳` })),
     h("div", { class: "table-wrap" }, h("table", { class: "data" },
@@ -1314,6 +1384,10 @@ function setupControls() {
     $("at-filter").hidden = true;
     $("replay-note").hidden = true;
     $("static-note").hidden = false;
+    if (LIVE) {
+      $("static-note").replaceChildren(`이 페이지는 서버가 계속 수집·판정하고 ${Math.round(STATIC / 60)}분마다 다시 만든 화면입니다. ` +
+        "재배포 금지 고지가 있는 언론사(연합뉴스)의 기사 제목은 싣지 않고 원문 링크만 남깁니다.");
+    }
   }
   $("now").addEventListener("click", () => {
     state.live = true;
@@ -1334,6 +1408,17 @@ function setupControls() {
     }
     writeHash();
     load();
+  });
+  bindTip($("hours-filter"), () => [V(`그래프 범위 · 지난 ${state.hours}시간`), ...rangeHelp().map(L)]);
+  document.addEventListener("click", (e) => {
+    for (const d of document.querySelectorAll("details.pop[open]")) if (!d.contains(e.target)) d.open = false;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    for (const d of document.querySelectorAll("details.pop[open]")) {
+      d.open = false;
+      d.querySelector("summary").focus();
+    }
   });
   for (const b of document.querySelectorAll("[data-hours]")) {
     b.addEventListener("click", () => {

@@ -319,12 +319,14 @@ def cmd_summarize(args: argparse.Namespace) -> int:
 
 
 def cmd_site(args: argparse.Namespace) -> int:
-    from .site import export_site
+    from .site import export_site, publish_site
 
     config, conn = _open(args)
     try:
         ai_every = config.settings.ai_interval_s if args.ai_every is None else args.ai_every * 60
-        info = export_site(conn, Path(args.out), _parse_at(args.at), _trend_params(config), args.cadence * 60, ai_every)
+        make = publish_site if args.swap else export_site
+        info = make(conn, Path(args.out), _parse_at(args.at), _trend_params(config), args.cadence * 60, ai_every,
+                    live=args.live)
     finally:
         conn.close()
     print(f"정적 사이트 {args.out}: {fmt_kst(info['generated_at'], '%m-%d %H:%M')} 기준, "
@@ -411,8 +413,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("site", help="공개용 정적 사이트 만들기 (GitHub Pages 데모)")
     p.add_argument("--out", default="_site", help="만들 폴더 (있으면 지우고 새로 만듦)")
     p.add_argument("--at", help='기준 시각, KST "YYYY-MM-DD HH:MM" (빼면 지금)')
-    p.add_argument("--cadence", type=int, default=15, help="run --once를 부르는 간격(분). 화면 안내와 끊김 판단에 씀")
+    p.add_argument("--cadence", type=int, default=15, help="run --once를 부르는 간격(분), --live면 화면 파일을 다시 만드는 간격. 화면 안내와 끊김 판단에 씀")
     p.add_argument("--ai-every", type=_minutes, metavar="분", help="AI 요약 주기(분). 화면 안내에만 씀")
+    p.add_argument("--live", action="store_true",
+                   help="상시 서버용 안내: run이 계속 수집하고 이 파일은 --cadence마다 다시 만든다")
+    p.add_argument("--swap", action="store_true",
+                   help="옆 폴더에 만든 뒤 --out 링크만 바꿔 끼운다 (웹 서버가 바로 내려 주는 폴더에 쓸 때)")
     p.set_defaults(func=cmd_site)
     return parser
 

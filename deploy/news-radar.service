@@ -1,4 +1,5 @@
 # systemd 서비스 예시. /opt/news-radar에 저장소를 두고 .venv에 설치했다고 가정한다.
+# Caddy가 도는 서버에 화면까지 함께 얹으려면 이 파일 대신 deploy/server-setup.sh를 쓴다(README "상시 서버에 얹기").
 #   sudo cp deploy/news-radar.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable --now news-radar
 #   journalctl -u news-radar -f

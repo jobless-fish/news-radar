@@ -1,0 +1,10 @@
+[Unit]
+Description=news-radar 화면 파일 1분마다
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
