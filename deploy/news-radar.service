@@ -1,0 +1,24 @@
+# systemd 서비스 예시. /opt/news-radar에 저장소를 두고 .venv에 설치했다고 가정한다.
+#   sudo cp deploy/news-radar.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now news-radar
+#   journalctl -u news-radar -f
+[Unit]
+Description=news-radar RSS collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=newsradar
+WorkingDirectory=/opt/news-radar
+ExecStart=/opt/news-radar/.venv/bin/news-radar run
+Restart=on-failure
+RestartSec=30
+# SIGTERM을 받으면 진행 중인 수집 한 바퀴를 마치고 끝낸다
+TimeoutStopSec=60
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/news-radar/data
+
+[Install]
+WantedBy=multi-user.target

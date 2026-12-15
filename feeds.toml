@@ -1,0 +1,154 @@
+# news-radar 설정
+# 피드 목록은 2026-12-15에 직접 요청해 보고 고른 것이다 (응답, 기사 수, 갱신 속도, 캐시 동작 확인).
+
+[settings]
+db_path = "data/news.db"
+# 언론사 서버에 보내는 User-Agent. 운영할 때는 연락처(URL이나 메일)를 덧붙이는 것이 예의다.
+user_agent = "news-radar/0.1 (RSS collector)"
+timeout_s = 20
+workers = 6
+min_interval_s = 120     # 아무리 빨라도 2분에 한 번
+max_interval_s = 300     # 아무리 느려도 5분에 한 번 (신선도 상한)
+retain_days = 7          # 원본 기사 보관 기간
+log_retain_days = 30     # 수집 로그 보관 기간
+
+# ---------------------------------------------------------------- 기본 13곳
+
+[[feeds]]
+id = "yna"
+outlet = "연합뉴스"
+url = "https://www.yna.co.kr/rss/news.xml"
+ai_allowed = false       # 피드 저작권 고지: "무단 전재-재배포, AI 학습 및 활용 금지"
+note = "시간당 약 80건, 120건 노출. ETag + Last-Modified, 둘 다 보내야 304"
+
+[[feeds]]
+id = "newsis"
+outlet = "뉴시스"
+url = "https://newsis.com/RSS/sokbo.xml"
+note = "속보. 시간당 약 120건, 100건 노출 (회전 약 50분)"
+
+[[feeds]]
+id = "chosun"
+outlet = "조선일보"
+url = "https://www.chosun.com/arc/outboundfeeds/rss/?outputType=xml"
+note = "최신 기사 사이에 2주 넘은 기사가 섞여 나온다. ETag가 같아도 200을 준다"
+
+[[feeds]]
+id = "khan"
+outlet = "경향신문"
+url = "https://www.khan.co.kr/rss/rssdata/total_news.xml"
+note = "링크에 utm_* 파라미터"
+
+
+[[feeds]]
+id = "segye"
+outlet = "세계일보"
+url = "https://www.segye.com/Articles/RSSList/segye_recent.xml"
+note = "20건만 노출. 'Tue,15 Dec' 처럼 쉼표 뒤 공백이 없다"
+
+[[feeds]]
+id = "hankyung"
+outlet = "한국경제"
+url = "https://www.hankyung.com/feed/all-news"
+
+[[feeds]]
+id = "mk"
+outlet = "매일경제"
+url = "https://www.mk.co.kr/rss/30000001/"
+note = "'+09:00' 콜론 오프셋. ETag가 없고 Last-Modified가 매 요청 바뀐다"
+
+[[feeds]]
+id = "mt"
+outlet = "머니투데이"
+url = "https://rss.mt.co.kr/mt_news.xml"
+note = "ETag가 같아도 200을 준다"
+
+[[feeds]]
+id = "edaily"
+outlet = "이데일리"
+url = "http://rss.edaily.co.kr/edaily_news.xml"
+note = "시간당 약 80건, 50건 노출 (회전 약 40분)"
+
+[[feeds]]
+id = "sbs"
+outlet = "SBS"
+url = "https://news.sbs.co.kr/news/newsflashRssFeed.do?plink=RSSREADER"
+note = "링크에 plink, cooper 추적 파라미터"
+
+[[feeds]]
+id = "ohmynews"
+outlet = "오마이뉴스"
+url = "http://rss.ohmynews.com/rss/ohmynews.xml"
+
+[[feeds]]
+id = "nocut"
+outlet = "노컷뉴스"
+url = "https://rss.nocutnews.co.kr/nocutnews.xml"
+tz_policy = "utc_label_is_kst"   # KST 시각에 GMT라고 적혀 있다
+note = "한겨레 대신 들어온 피드"
+
+[[feeds]]
+id = "etnews"
+outlet = "전자신문"
+url = "https://rss.etnews.com/Section901.xml"
+category = "속보"
+
+# ---------------------------------------------------------------- 예비 (꺼 둠)
+
+[[feeds]]
+id = "hani"
+outlet = "한겨레"
+url = "https://www.hani.co.kr/rss/"
+enabled = false
+ai_allowed = false       # 피드 저작권 고지: "AI 학습 및 활용 금지"
+note = "2026-12-15 수집기 User-Agent로 요청하면 403. 우회하지 않고 꺼 둔다. pubDate도 없다"
+
+[[feeds]]
+id = "fnnews"
+outlet = "파이낸셜뉴스"
+url = "https://www.fnnews.com/rss/r20/fn_realnews_all.xml"
+enabled = false
+
+[[feeds]]
+id = "sedaily"
+outlet = "서울경제"
+url = "https://www.sedaily.com/rss/newsall"
+enabled = false
+
+[[feeds]]
+id = "heraldcorp"
+outlet = "헤럴드경제"
+url = "https://biz.heraldcorp.com/rss/google/newsAll"
+enabled = false
+
+[[feeds]]
+id = "asiae"
+outlet = "아시아경제"
+url = "https://www.asiae.co.kr/rss/all.htm"
+enabled = false
+
+
+[[feeds]]
+id = "kmib"
+outlet = "국민일보"
+url = "https://www.kmib.co.kr/rss/data/kmibRssAll.xml"
+enabled = false
+note = "pubDate가 CDATA 안에 공백과 함께 들어 있다. 미래 시각 기사가 가끔 섞인다"
+
+[[feeds]]
+id = "bloter"
+outlet = "블로터"
+url = "https://www.bloter.net/rss/allArticle.xml"
+enabled = false
+
+[[feeds]]
+id = "zdnet"
+outlet = "지디넷코리아"
+url = "https://feeds.feedburner.com/zdkorea"
+enabled = false
+
+[[feeds]]
+id = "yonhapnewstv"
+outlet = "연합뉴스TV"
+url = "https://www.yonhapnewstv.co.kr/browse/feed/"
+enabled = false

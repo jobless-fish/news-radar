@@ -1,0 +1,146 @@
+"""SQLite 스키마와 연결. 시각은 모두 UTC epoch 초(INTEGER)로 저장한다."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from .config import Feed
+
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS feeds (
+    id                   TEXT PRIMARY KEY,
+    outlet               TEXT NOT NULL,
+    url                  TEXT NOT NULL,
+    category             TEXT NOT NULL,
+    enabled              INTEGER NOT NULL,
+    ai_allowed           INTEGER NOT NULL,
+    tz_policy            TEXT NOT NULL,
+    -- 수집 상태
+    etag                 TEXT,
+    last_modified        TEXT,
+    body_hash            TEXT,
+    last_attempt_at      INTEGER,
+    last_success_at      INTEGER,
+    next_due_at          INTEGER NOT NULL DEFAULT 0,
+    interval_s           INTEGER,
+    rate_per_h           REAL,
+    last_item_count      INTEGER,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    last_error           TEXT
+);
+
+-- 기사 한 건 = 정규화한 URL 하나. 본문은 저장하지 않는다.
+CREATE TABLE IF NOT EXISTS articles (
+    id            INTEGER PRIMARY KEY,
+    url_hash      TEXT NOT NULL UNIQUE,
+    url           TEXT NOT NULL,
+    outlet        TEXT NOT NULL,
+    first_feed_id TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    title_first   TEXT NOT NULL,
+    title_changes INTEGER NOT NULL DEFAULT 0,
+    published_at  INTEGER NOT NULL,      -- 보정한 기사 시각
+    published_raw TEXT,                  -- 피드에 적힌 원래 문자열
+    time_flag     TEXT NOT NULL,         -- ok | assumed_kst | tz_fixed | missing | unparsed | future
+    backfill      INTEGER NOT NULL DEFAULT 0,  -- 피드 첫 수집 때 이미 올라와 있던 기사
+    first_seen_at INTEGER NOT NULL,
+    last_seen_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_articles_published ON articles(published_at);
+CREATE INDEX IF NOT EXISTS idx_articles_first_seen ON articles(first_seen_at);
+CREATE INDEX IF NOT EXISTS idx_articles_feed ON articles(first_feed_id, first_seen_at);
+
+-- 어떤 피드에서 그 기사를 봤는가 (같은 언론사의 전체·섹션 피드가 겹칠 때)
+CREATE TABLE IF NOT EXISTS article_feeds (
+    article_id    INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+    feed_id       TEXT NOT NULL,
+    first_seen_at INTEGER NOT NULL,
+    PRIMARY KEY (article_id, feed_id)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS fetch_log (
+    id            INTEGER PRIMARY KEY,
+    feed_id       TEXT NOT NULL,
+    fetched_at    INTEGER NOT NULL,
+    duration_ms   INTEGER,
+    http_status   INTEGER,
+    outcome       TEXT NOT NULL,         -- new | no_new | not_modified | unchanged | error
+    item_count    INTEGER,
+    new_in_feed   INTEGER,
+    new_articles  INTEGER,
+    skipped_old   INTEGER,
+    gap_suspected INTEGER NOT NULL DEFAULT 0,
+    lag_p50_s     INTEGER,
+    interval_s    INTEGER,
+    error         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_fetch_log_feed ON fetch_log(feed_id, fetched_at);
+CREATE INDEX IF NOT EXISTS idx_fetch_log_time ON fetch_log(fetched_at);
+
+-- 원본 행을 지우기 전에 남기는 하루 단위 집계 (KST 날짜, 수집 시각 기준)
+CREATE TABLE IF NOT EXISTS daily_feed_stats (
+    day           TEXT NOT NULL,
+    feed_id       TEXT NOT NULL,
+    outlet        TEXT NOT NULL,
+    articles      INTEGER NOT NULL DEFAULT 0,
+    time_missing  INTEGER NOT NULL DEFAULT 0,
+    time_fixed    INTEGER NOT NULL DEFAULT 0,
+    time_future   INTEGER NOT NULL DEFAULT 0,
+    retitled      INTEGER NOT NULL DEFAULT 0,
+    fetches       INTEGER NOT NULL DEFAULT 0,
+    errors        INTEGER NOT NULL DEFAULT 0,
+    gaps          INTEGER NOT NULL DEFAULT 0,
+    lag_p50_s     INTEGER,
+    PRIMARY KEY (day, feed_id)
+);
+
+-- 집계를 마친 날짜. 한 번 마친 날짜는 다시 계산하지 않는다.
+CREATE TABLE IF NOT EXISTS rollup_days (
+    day       TEXT PRIMARY KEY,
+    rolled_at INTEGER NOT NULL
+);
+"""
+
+
+def connect(path: str | Path) -> sqlite3.Connection:
+    path = Path(path)
+    if str(path) != ":memory:":
+        path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.executescript(SCHEMA)
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    return conn
+
+
+def sync_feeds(conn: sqlite3.Connection, feeds: tuple[Feed, ...]) -> None:
+    """설정 파일의 피드를 DB에 반영한다. 수집 상태는 건드리지 않고,
+    URL이 바뀐 피드만 캐시 정보(ETag 등)를 지운다. 설정에서 빠진 피드는 끈다."""
+    with conn:
+        for f in feeds:
+            conn.execute(
+                """
+                INSERT INTO feeds (id, outlet, url, category, enabled, ai_allowed, tz_policy)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    outlet = excluded.outlet,
+                    category = excluded.category,
+                    enabled = excluded.enabled,
+                    ai_allowed = excluded.ai_allowed,
+                    tz_policy = excluded.tz_policy,
+                    etag = CASE WHEN feeds.url = excluded.url THEN feeds.etag END,
+                    last_modified = CASE WHEN feeds.url = excluded.url THEN feeds.last_modified END,
+                    body_hash = CASE WHEN feeds.url = excluded.url THEN feeds.body_hash END,
+                    url = excluded.url
+                """,
+                (f.id, f.outlet, f.url, f.category, int(f.enabled), int(f.ai_allowed), f.tz_policy),
+            )
+        ids = [f.id for f in feeds]
+        placeholders = ",".join("?" * len(ids)) or "''"
+        conn.execute(f"UPDATE feeds SET enabled = 0 WHERE id NOT IN ({placeholders})", ids)

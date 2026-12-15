@@ -1,0 +1,99 @@
+"""feeds.toml 설정 읽기."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+TZ_POLICIES = frozenset({"trust", "utc_label_is_kst"})
+_FEED_ID = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+@dataclass(frozen=True)
+class Feed:
+    id: str
+    outlet: str
+    url: str
+    category: str = "전체"
+    enabled: bool = True
+    # 피드 저작권 고지에 'AI 학습 및 활용 금지'가 있으면 false. 이후 AI 단계에서 이 언론사 기사는 제외한다.
+    ai_allowed: bool = True
+    # trust: 피드에 적힌 시간대를 믿는다 (시간대가 없으면 KST로 본다)
+    # utc_label_is_kst: GMT/+0000이라고 적혀 있지만 실제로는 KST인 피드
+    tz_policy: str = "trust"
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class Settings:
+    db_path: str = "data/news.db"
+    user_agent: str = "news-radar/0.1 (RSS collector)"
+    timeout_s: float = 20.0
+    max_bytes: int = 10_000_000
+    workers: int = 6
+    # 수집 주기: 피드에서 기사가 밀려나기 전에 다시 오도록 계산하되, 이 범위 안에 둔다
+    min_interval_s: int = 120
+    max_interval_s: int = 300
+    jitter_frac: float = 0.1
+    # 실패가 이어지면 max_interval_s부터 두 배씩 늘려 이 값까지 기다린다
+    max_backoff_s: int = 7200
+    # 원본 기사 행은 이 기간만 보관하고, 지난 날짜는 일별 집계로 남긴다
+    retain_days: int = 7
+    log_retain_days: int = 30
+    # 기사 시각이 수집 시각보다 이만큼 넘게 미래면 잘못된 시각으로 본다
+    future_tolerance_s: int = 600
+
+
+@dataclass(frozen=True)
+class Config:
+    settings: Settings
+    feeds: tuple[Feed, ...]
+
+    def feed(self, feed_id: str) -> Feed:
+        for f in self.feeds:
+            if f.id == feed_id:
+                return f
+        raise KeyError(feed_id)
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def _build(cls, raw: dict, where: str):
+    allowed = {f.name for f in fields(cls)}
+    unknown = set(raw) - allowed
+    if unknown:
+        raise ConfigError(f"{where}: 알 수 없는 항목 {sorted(unknown)}")
+    try:
+        return cls(**raw)
+    except TypeError as e:
+        raise ConfigError(f"{where}: {e}") from None
+
+
+def parse_config(data: dict) -> Config:
+    settings = _build(Settings, data.get("settings", {}), "[settings]")
+    feeds: list[Feed] = []
+    seen: set[str] = set()
+    for i, raw in enumerate(data.get("feeds", [])):
+        feed = _build(Feed, raw, f"[[feeds]] #{i + 1}")
+        if not _FEED_ID.match(feed.id):
+            raise ConfigError(f"feed id는 영문 소문자·숫자·-·_만 씁니다: {feed.id!r}")
+        if feed.id in seen:
+            raise ConfigError(f"중복된 feed id: {feed.id}")
+        if feed.tz_policy not in TZ_POLICIES:
+            raise ConfigError(f"{feed.id}: tz_policy는 {sorted(TZ_POLICIES)} 중 하나")
+        if not feed.url.startswith(("http://", "https://")):
+            raise ConfigError(f"{feed.id}: url은 http(s)로 시작해야 합니다")
+        seen.add(feed.id)
+        feeds.append(feed)
+    if settings.min_interval_s > settings.max_interval_s:
+        raise ConfigError("min_interval_s가 max_interval_s보다 큽니다")
+    return Config(settings=settings, feeds=tuple(feeds))
+
+
+def load_config(path: str | Path) -> Config:
+    text = Path(path).read_text(encoding="utf-8")
+    return parse_config(tomllib.loads(text))
