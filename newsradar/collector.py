@@ -16,6 +16,7 @@ import random
 import sqlite3
 import statistics
 import time
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Callable
@@ -56,6 +57,7 @@ class CollectResult:
     new_in_feed: int = 0
     new_articles: int = 0
     skipped_old: int = 0
+    excluded: int = 0
     gap_suspected: bool = False
     lag_p50_s: int | None = None
     duration_ms: int = 0
@@ -198,6 +200,7 @@ class Collector:
         unique: dict[str, tuple[str, str, int, str, str | None]] = {}
         all_keys: set[str] = set()
         skipped_old = 0
+        excluded = 0
         trusted_times: list[int] = []
         for item in items:
             try:
@@ -208,6 +211,9 @@ class Collector:
             if key in all_keys:
                 continue
             all_keys.add(key)
+            if feed.exclude_paths and urlsplit(url).path.startswith(feed.exclude_paths):
+                excluded += 1
+                continue
             published, flag = resolve_published(
                 item.published_raw, tz_policy=feed.tz_policy, fetched_at=now,
                 future_tolerance_s=s.future_tolerance_s,
@@ -274,7 +280,7 @@ class Collector:
             outcome = "new" if new_in_feed else "no_new"
             self._save_success(feed.id, now, res, body_hash, rate, item_count, interval, next_due)
             self._log(feed.id, now, res, outcome, item_count=item_count, new_in_feed=new_in_feed,
-                      new_articles=new_articles, skipped_old=skipped_old, gap=gap,
+                      new_articles=new_articles, skipped_old=skipped_old, excluded=excluded, gap=gap,
                       lag_p50_s=lag_p50, interval_s=interval)
         if gap:
             log.warning("%s: 받은 기사 %d건이 모두 새 기사라 누락이 의심됩니다. 주기를 %ds로 줄입니다",
@@ -282,7 +288,7 @@ class Collector:
         return CollectResult(
             feed.id, outcome, res.status, next_due, interval_s=interval, item_count=item_count,
             new_in_feed=new_in_feed, new_articles=new_articles, skipped_old=skipped_old,
-            gap_suspected=gap, lag_p50_s=lag_p50, duration_ms=res.duration_ms,
+            excluded=excluded, gap_suspected=gap, lag_p50_s=lag_p50, duration_ms=res.duration_ms,
         )
 
     # ---- 저장 도우미 -------------------------------------------------------
@@ -299,12 +305,12 @@ class Collector:
 
     def _log(self, feed_id: str, now: int, res: FetchResult, outcome: str, *, item_count: int | None = None,
              new_in_feed: int | None = None, new_articles: int | None = None, skipped_old: int | None = None,
-             gap: bool = False, lag_p50_s: int | None = None, interval_s: int | None = None,
+             excluded: int | None = None, gap: bool = False, lag_p50_s: int | None = None, interval_s: int | None = None,
              error: str | None = None) -> None:
         self.conn.execute(
             """INSERT INTO fetch_log (feed_id, fetched_at, duration_ms, http_status, outcome, item_count,
-                   new_in_feed, new_articles, skipped_old, gap_suspected, lag_p50_s, interval_s, error)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   new_in_feed, new_articles, skipped_old, excluded, gap_suspected, lag_p50_s, interval_s, error)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (feed_id, now, res.duration_ms, res.status, outcome, item_count, new_in_feed, new_articles,
-             skipped_old, int(gap), lag_p50_s, interval_s, error),
+             skipped_old, excluded, int(gap), lag_p50_s, interval_s, error),
         )

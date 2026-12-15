@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS fetch_log (
     new_in_feed   INTEGER,
     new_articles  INTEGER,
     skipped_old   INTEGER,
+    excluded      INTEGER,
     gap_suspected INTEGER NOT NULL DEFAULT 0,
     lag_p50_s     INTEGER,
     interval_s    INTEGER,

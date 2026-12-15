@@ -31,6 +31,7 @@ note = "속보. 시간당 약 120건, 100건 노출 (회전 약 50분)"
 id = "chosun"
 outlet = "조선일보"
 url = "https://www.chosun.com/arc/outboundfeeds/rss/?outputType=xml"
+exclude_paths = ["/jp/"]   # 일본어판 기사가 섞여 나온다 (시험 수집 138건 중 37건)
 note = "최신 기사 사이에 2주 넘은 기사가 섞여 나온다. ETag가 같아도 200을 준다"
 
 [[feeds]]

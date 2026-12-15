@@ -14,6 +14,7 @@ def test_bundled_feeds_toml_is_valid():
     assert len(enabled) == 13
     assert {f.id for f in config.feeds if not f.ai_allowed} == {"yna", "hani"}
     assert config.feed("nocut").tz_policy == "utc_label_is_kst"
+    assert config.feed("chosun").exclude_paths == ("/jp/",)
 
 
 @pytest.mark.parametrize("data, message", [
@@ -22,6 +23,7 @@ def test_bundled_feeds_toml_is_valid():
     ({"feeds": [{"id": "a", "outlet": "x", "url": "https://x", "tz_policy": "kst"}]}, "tz_policy"),
     ({"feeds": [{"id": "a", "outlet": "x", "url": "https://x", "typo": 1}]}, "알 수 없는 항목"),
     ({"settings": {"min_interval_s": 900, "max_interval_s": 600}}, "min_interval_s"),
+    ({"feeds": [{"id": "a", "outlet": "x", "url": "https://x", "exclude_paths": ["jp"]}]}, "exclude_paths"),
 ])
 def test_config_errors(data, message):
     with pytest.raises(ConfigError, match=message):

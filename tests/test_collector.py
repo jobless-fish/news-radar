@@ -99,6 +99,18 @@ def test_old_items_are_not_admitted(make_rig):
     assert (r.new_articles, r.skipped_old, r.item_count) == (3, 1, 4)
 
 
+def test_excluded_paths(make_rig):
+    feed = Feed(id="c", outlet="다라일보", url="https://feeds.example.com/c.xml", exclude_paths=("/jp/",))
+    rig = make_rig(feeds=(feed,))
+    rig.server.set(feed.url, rss([
+        ("한국어 기사", "https://news.example.com/politics/1", rfc822(T0)),
+        ("日本語の記事", "https://news.example.com/jp/economy-jp/2", rfc822(T0)),
+    ]))
+    [r] = rig.collector.collect(force=True)
+    assert (r.new_articles, r.excluded, r.item_count) == (1, 1, 2)
+    assert [row["title"] for row in rig.rows("SELECT title FROM articles")] == ["한국어 기사"]
+
+
 def test_time_quality_flags(make_rig):
     rig = make_rig()
     rig.server.set(URL_A, rss([

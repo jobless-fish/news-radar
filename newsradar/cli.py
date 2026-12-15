@@ -30,6 +30,8 @@ def _describe(r: CollectResult) -> str:
         parts.append(f"새 기사 {r.new_articles}/{r.item_count}")
         if r.skipped_old:
             parts.append(f"오래된 기사 건너뜀 {r.skipped_old}")
+        if r.excluded:
+            parts.append(f"제외 경로 {r.excluded}")
         if r.lag_p50_s is not None:
             parts.append(f"지연 p50 {r.lag_p50_s // 60}분")
         if r.gap_suspected:

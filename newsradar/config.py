@@ -23,6 +23,8 @@ class Feed:
     # trust: 피드에 적힌 시간대를 믿는다 (시간대가 없으면 KST로 본다)
     # utc_label_is_kst: GMT/+0000이라고 적혀 있지만 실제로는 KST인 피드
     tz_policy: str = "trust"
+    # 이 경로로 시작하는 기사는 받지 않는다 (예: 조선일보 피드에 섞인 일본어판 "/jp/")
+    exclude_paths: tuple[str, ...] = ()
     note: str = ""
 
 
@@ -67,6 +69,7 @@ def _build(cls, raw: dict, where: str):
     unknown = set(raw) - allowed
     if unknown:
         raise ConfigError(f"{where}: 알 수 없는 항목 {sorted(unknown)}")
+    raw = {k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()}
     try:
         return cls(**raw)
     except TypeError as e:
@@ -85,6 +88,8 @@ def parse_config(data: dict) -> Config:
             raise ConfigError(f"중복된 feed id: {feed.id}")
         if feed.tz_policy not in TZ_POLICIES:
             raise ConfigError(f"{feed.id}: tz_policy는 {sorted(TZ_POLICIES)} 중 하나")
+        if any(not p.startswith("/") for p in feed.exclude_paths):
+            raise ConfigError(f"{feed.id}: exclude_paths는 '/'로 시작하는 경로입니다")
         if not feed.url.startswith(("http://", "https://")):
             raise ConfigError(f"{feed.id}: url은 http(s)로 시작해야 합니다")
         seen.add(feed.id)
