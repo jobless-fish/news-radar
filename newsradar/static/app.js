@@ -5,7 +5,11 @@ const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
 const KST_OFFSET = 9 * 3600; // 한국은 일광 절약 시간이 없어 늘 UTC+9
 const HOUR = 3600;
-const REFRESH_MS = 60_000;
+// 정적 데모(GitHub Pages): news-radar site가 넣은 meta가 있으면 API 대신 미리 만든 JSON 파일을 읽는다.
+// 값은 수집 간격(초). 지난 시각 보기는 없다.
+const STATIC_META = document.querySelector('meta[name="newsradar-static"]');
+const STATIC = STATIC_META ? Number(STATIC_META.content) || 900 : 0;
+const REFRESH_MS = STATIC ? 300_000 : 60_000;
 const num = new Intl.NumberFormat("ko-KR");
 
 const state = {
@@ -136,7 +140,8 @@ async function load() {
   const q = new URLSearchParams({ hours: state.hours });
   if (!state.live && state.at != null) q.set("at", state.at);
   try {
-    const data = await getJSON(`/api/overview?${q}`);
+    const data = await getJSON(STATIC ? `data/overview-${state.hours}.json` : `/api/overview?${q}`);
+    if (data == null) throw new Error("데이터 파일이 없습니다");
     if (seq !== state.seq) return;
     state.error = null;
     state.data = data;
@@ -168,7 +173,9 @@ async function loadStory() {
     state.story = null;
   } else {
     try {
-      const story = await getJSON(`/api/story/${encodeURIComponent(id)}?at=${state.data.at}`);
+      const story = await getJSON(STATIC
+        ? `data/story/${encodeURIComponent(id)}.json`
+        : `/api/story/${encodeURIComponent(id)}?at=${state.data.at}`);
       if (seq !== state.storySeq) return;
       state.story = story;
     } catch {
@@ -195,7 +202,7 @@ function readHash() {
   const hours = Number(q.get("hours"));
   if ([3, 6, 12, 24].includes(hours)) state.hours = hours;
   const at = Number(q.get("at"));
-  if (Number.isInteger(at) && at > 0) {
+  if (!STATIC && Number.isInteger(at) && at > 0) {
     state.live = false;
     state.at = at;
   }
@@ -232,7 +239,8 @@ function renderHeader() {
   const d = state.data;
   $("asof").textContent = `${full(d.at)} 기준`;
   const mode = $("mode");
-  mode.textContent = state.live ? "실시간 · 1분마다 갱신" : "지난 시각 보기";
+  mode.textContent = STATIC ? `자동 갱신 데모 · ${Math.round(STATIC / 60)}분마다 수집`
+    : state.live ? "실시간 · 1분마다 갱신" : "지난 시각 보기";
   mode.classList.toggle("replay", !state.live);
   $("now").setAttribute("aria-pressed", String(state.live));
   $("replay-note").hidden = state.live;
@@ -254,8 +262,16 @@ function renderBanner() {
   const banner = $("banner");
   const d = state.data;
   if (state.error) {
-    banner.replaceChildren(`서버에서 데이터를 받지 못했습니다 (${state.error}). 1분 뒤 다시 시도합니다.`);
+    banner.replaceChildren(STATIC
+      ? `데이터 파일을 받지 못했습니다 (${state.error}). 5분 뒤 다시 시도합니다.`
+      : `서버에서 데이터를 받지 못했습니다 (${state.error}). 1분 뒤 다시 시도합니다.`);
     banner.hidden = false;
+    return;
+  }
+  if (d && STATIC) { // 정적 데모: 페이지를 마지막으로 만든 지 수집 간격의 세 배가 넘으면 알린다
+    const now = Math.floor(Date.now() / 1000);
+    banner.replaceChildren(`자동 수집이 늦어지고 있습니다. 마지막 갱신은 ${full(d.at)}(${ago(d.at, now)})입니다.`);
+    banner.hidden = now - d.at <= 3 * STATIC;
     return;
   }
   if (d && state.live && !d.summary.collecting) {
@@ -480,7 +496,7 @@ function renderStory() {
   if (!st) {
     const msg = state.selected == null
       ? "이 시각에는 두 곳 이상이 다룬 묶음이 없습니다."
-      : "이 묶음은 이 시각에 아직 수집되지 않았습니다.";
+      : STATIC ? "이 묶음의 자세한 기록은 이 데모에 없습니다." : "이 묶음은 이 시각에 아직 수집되지 않았습니다.";
     box.replaceChildren(h("p", { class: "empty", text: msg }));
     return;
   }
@@ -805,6 +821,11 @@ function renderFeeds() {
 /* ---------- 조작 ---------- */
 
 function setupControls() {
+  if (STATIC) {
+    $("at-filter").hidden = true;
+    $("replay-note").hidden = true;
+    $("static-note").hidden = false;
+  }
   $("now").addEventListener("click", () => {
     state.live = true;
     writeHash();

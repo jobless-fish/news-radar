@@ -1,5 +1,5 @@
 """명령줄: news-radar collect | run | status | recent | prune | cluster | stories | story | trends | issues
-| summarize | serve"""
+| summarize | serve | site"""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import signal
 import sys
 import threading
 import time
+from pathlib import Path
 from dataclasses import replace
 
 from .collector import Collector, CollectResult
@@ -106,9 +107,45 @@ def _describe_issue(t: Trend) -> str:
     return f"새 이슈: [{t.story_id}] {t.title} (언론사 {t.outlets}곳{same}: {', '.join(t.outlet_names)})"
 
 
+def run_once(conn, config: Config, collector: Collector, labeler: Labeler | None, clock=time.time) -> int:
+    """run 루프를 한 바퀴만 돈다: 보존 정리, 모든 피드 수집, 묶기, 판정 기록, AI 요약.
+    GitHub Actions처럼 정해진 간격으로 불려 DB를 이어 쓰는 곳에서 쓴다. 모든 피드가 실패하면 1."""
+    p = prune(conn, config.settings, int(clock()))
+    if p.rolled_days or p.articles_deleted or p.logs_deleted:
+        log.info("보존 정리: 집계 %s, 기사 %d건·로그 %d건 삭제",
+                 p.rolled_days or "-", p.articles_deleted, p.logs_deleted)
+    results = collector.collect(force=True)
+    for r in sorted(results, key=lambda r: r.feed_id):
+        (log.warning if r.outcome == "error" else log.info)(_describe(r))
+    now = int(clock())
+    c = cluster_pending(conn, now, _story_params(config))
+    if c.assigned:
+        log.info("묶기: 기사 %d건 (기존 묶음에 %d건, 새 묶음 %d개, 합치기 %d번)",
+                 c.assigned, c.joined, c.new_stories, c.merged)
+    watcher = IssueWatcher(_trend_params(config))
+    # 지난 실행에서 이미 이슈였던 묶음은 새 이슈로 알리지 않는다. 기록이 없으면(첫 실행) 이번 판정을 기준으로만 삼는다
+    if conn.execute("SELECT 1 FROM trend_snapshots LIMIT 1").fetchone() is not None:
+        watcher.known = {r[0] for r in conn.execute("SELECT DISTINCT story_id FROM trend_snapshots WHERE is_issue = 1")}
+    board, new_issues = watcher.check(conn, now, save=True)
+    for t in new_issues:
+        log.info(_describe_issue(t))
+    if labeler is not None:
+        for note in labeler.tick(conn, now, board):
+            log.info(note)
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # DB 파일 하나만 옮겨도 되게
+    return 1 if results and all(r.outcome == "error" for r in results) else 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     config, conn = _open(args)
     fetcher = Fetcher(config.settings)
+    if args.once:
+        try:
+            labeler = _make_labeler(config, inline=True) if args.ai or config.settings.ai_enabled else None
+            return run_once(conn, config, Collector(conn, config, fetcher), labeler)
+        finally:
+            fetcher.close()
+            conn.close()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     collector = Collector(conn, config, fetcher)
@@ -271,6 +308,19 @@ def cmd_summarize(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_site(args: argparse.Namespace) -> int:
+    from .site import export_site
+
+    config, conn = _open(args)
+    try:
+        info = export_site(conn, Path(args.out), _parse_at(args.at), _trend_params(config), args.cadence * 60)
+    finally:
+        conn.close()
+    print(f"정적 사이트 {args.out}: {fmt_kst(info['generated_at'], '%m-%d %H:%M')} 기준, "
+          f"묶음 {info['stories']}개, 데이터 {info['bytes'] / 1024:.0f}KB")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from .web import serve
 
@@ -294,6 +344,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("run", help="계속 돌면서 피드마다 정해진 주기로 수집")
     p.add_argument("--ai", action="store_true", help="이슈를 Claude로 요약 (설정의 ai_enabled와 같음)")
+    p.add_argument("--once", action="store_true", help="한 바퀴만 돌고 끝냄 (정해진 간격으로 부를 때)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("status", help="피드별 수집 상태")
@@ -343,6 +394,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default="127.0.0.1", help="기본 127.0.0.1 (밖에서 보려면 0.0.0.0)")
     p.add_argument("--port", type=int, default=8080)
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("site", help="공개용 정적 사이트 만들기 (GitHub Pages 데모)")
+    p.add_argument("--out", default="_site", help="만들 폴더 (있으면 지우고 새로 만듦)")
+    p.add_argument("--at", help='기준 시각, KST "YYYY-MM-DD HH:MM" (빼면 지금)')
+    p.add_argument("--cadence", type=int, default=15, help="run --once를 부르는 간격(분). 화면 안내와 끊김 판단에 씀")
+    p.set_defaults(func=cmd_site)
     return parser
 
 

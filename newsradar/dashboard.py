@@ -23,17 +23,24 @@ SNAPSHOT_GAP_S = 15 * 60
 COLLECTING_WITHIN_S = 600
 # 이보다 오래된 AI 브리핑은 지금의 브리핑으로 보여 주지 않는다
 BRIEF_FRESH_S = 3600
+# 공개 페이지에서 제목을 싣지 않는 언론사의 기사 자리에 쓰는 글 (링크는 그대로 둔다)
+HIDDEN_TITLE = "제목은 원문에서 확인 (재배포 금지 고지)"
 
 
 def overview(conn: sqlite3.Connection, at: int, params: TrendParams = TrendParams(), hours: int = 6,
-             limit: int = 20) -> dict[str, Any]:
-    """화면 한 장에 필요한 모든 것. 한 번에 계산해 숫자끼리 어긋나지 않게 한다."""
+             limit: int = 20, hide: frozenset[str] = frozenset(), cadence_s: int | None = None) -> dict[str, Any]:
+    """화면 한 장에 필요한 모든 것. 한 번에 계산해 숫자끼리 어긋나지 않게 한다.
+    hide: 제목을 싣지 않을 언론사(공개 페이지용). cadence_s: run 대신 정해진 간격으로 한 번씩 돌 때 그 간격."""
     since = at - hours * HOUR
+    gap_s = max(SNAPSHOT_GAP_S, 3 * cadence_s) if cadence_s else SNAPSHOT_GAP_S
+    stale_s = max(COLLECTING_WITHIN_S, 3 * cadence_s) if cadence_s else COLLECTING_WITHIN_S
     board = compute_trends(conn, at, params)
-    feeds = feed_status(conn, at)
-    titles = display_titles(conn, [t.story_id for t in board.trends[:limit * 2]], at)
+    feeds = feed_status(conn, at, stale_s=stale_s)
+    # 순위표에 오를 묶음(두 곳 이상이 다룬 앞 limit개)과 이슈 전부. 제목은 모두 display_titles를 거친다
+    shown_ids = [t.story_id for t in board.trends if t.outlets >= 2][:limit] + [t.story_id for t in board.issues]
+    titles = display_titles(conn, list(dict.fromkeys(shown_ids)), at, hide)
     rows = board_rows(board, params, limit, titles)
-    timeline = issue_timeline(conn, since, at)
+    timeline = issue_timeline(conn, since, at, gap_s=gap_s, hide=hide)
     shown = [r["story_id"] for r in rows["rows"]] + [s["story_id"] for s in timeline["stories"]]
     return {
         "at": at,
@@ -42,7 +49,7 @@ def overview(conn: sqlite3.Connection, at: int, params: TrendParams = TrendParam
         "bounds": bounds(conn),
         "params": {"window_s": params.window_s, "share": params.share, "min_outlets": params.min_outlets,
                    "half_life_s": params.half_life_s},
-        "summary": summary(conn, at, board, feeds, titles),
+        "summary": summary(conn, at, board, feeds, titles, stale_s=stale_s),
         "board": rows,
         "timeline": timeline,
         "activity": outlet_activity(conn, since, at),
@@ -82,18 +89,35 @@ def bounds(conn: sqlite3.Connection) -> dict[str, int | None]:
             "first_record": first_record}
 
 
-def display_titles(conn: sqlite3.Connection, story_ids: list[int], at: int) -> dict[int, str]:
-    """화면에 쓸 묶음 제목. 묶음 제목이 사진 기사 제목이면 at까지 본 첫 일반 기사 제목으로 바꾼다."""
+def display_titles(conn: sqlite3.Connection, story_ids: list[int], at: int,
+                   hide: frozenset[str] = frozenset()) -> dict[int, str]:
+    """화면에 쓸 묶음 제목. 묶음 제목이 사진 기사 제목이면 at까지 본 첫 일반 기사 제목으로 바꾼다.
+    hide에 든 언론사만 쓴 제목이면 다른 언론사의 첫 제목으로 바꾸고, 그런 제목이 없으면 싣지 않는다."""
+    ids = json.dumps(story_ids)
     story_photo = PHOTO_SQL.replace("a.title", "s.title")
-    rows = conn.execute(
-        f"""SELECT s.id, COALESCE(CASE WHEN {story_photo} THEN (
-                       SELECT a.title FROM articles a
-                       WHERE a.story_id = s.id AND a.first_seen_at <= :now AND NOT {PHOTO_SQL}
-                       ORDER BY {T}, a.id LIMIT 1) END, s.title)
-            FROM stories s WHERE s.id IN (SELECT value FROM json_each(:ids))""",
-        {"now": at, "ids": json.dumps(story_ids)},
-    )
-    return dict(rows.fetchall())
+    reps = {r[0]: (r[1], bool(r[2])) for r in conn.execute(
+        f"SELECT s.id, s.title, {story_photo} FROM stories s WHERE s.id IN (SELECT value FROM json_each(?))", (ids,))}
+    arts: dict[int, list[tuple[str, str, bool, bool]]] = {}
+    for r in conn.execute(
+        f"""SELECT a.story_id, a.outlet, a.title, {PHOTO_SQL} AS photo, a.first_seen_at <= :now AS seen
+            FROM articles a WHERE a.story_id IN (SELECT value FROM json_each(:ids))
+            ORDER BY a.story_id, {T}, a.id""",
+        {"now": at, "ids": ids},
+    ):
+        arts.setdefault(r[0], []).append((r[1], r[2], bool(r[3]), bool(r[4])))
+    out = {}
+    for sid, (title, photo) in reps.items():
+        every = arts.get(sid, [])
+        # 대표 제목을 쓴 기사가 모두 hide 언론사 것이면 그 제목은 싣지 않는다
+        hidden_only = bool(hide) and not any(t == title and o not in hide for o, t, _, _ in every)
+        if photo or hidden_only:
+            usable = [(t, p) for o, t, p, seen in every if seen and o not in hide]
+            pick = next((t for t, p in usable if not p), None)
+            if pick is None and hidden_only:
+                pick = usable[0][0] if usable else HIDDEN_TITLE
+            title = pick or title
+        out[sid] = title
+    return out
 
 
 def board_rows(board: TrendBoard, params: TrendParams, limit: int = 20,
@@ -118,7 +142,7 @@ def board_rows(board: TrendBoard, params: TrendParams, limit: int = 20,
 
 
 def summary(conn: sqlite3.Connection, at: int, board: TrendBoard, feeds: list[dict[str, Any]],
-            titles: dict[int, str] | None = None) -> dict[str, Any]:
+            titles: dict[int, str] | None = None, stale_s: int = COLLECTING_WITHIN_S) -> dict[str, Any]:
     # 최근 12시간의 정시별 기사 수. 첫 수집 전 시간은 피드에 남아 있던 일부 기사뿐이라 뺀다
     collected_from = conn.execute("SELECT MIN(first_seen_at) FROM articles").fetchone()[0] or at
     start = max((at // HOUR - 11) * HOUR, collected_from - collected_from % HOUR)
@@ -147,17 +171,19 @@ def summary(conn: sqlite3.Connection, at: int, board: TrendBoard, feeds: list[di
         "feeds_ok": sum(1 for f in enabled if f["state"] == "ok"),
         "feeds_enabled": len(enabled),
         "last_fetch_at": last_fetch,
-        "collecting": last_fetch is not None and at - last_fetch <= COLLECTING_WITHIN_S,
+        "collecting": last_fetch is not None and at - last_fetch <= stale_s,
     }
 
 
-def issue_timeline(conn: sqlite3.Connection, since: int, until: int) -> dict[str, Any]:
-    """판정 기록(trend_snapshots)으로 본 이슈 구간. run이 실제로 남긴 기록이므로 사후 확신이 없다."""
+def issue_timeline(conn: sqlite3.Connection, since: int, until: int, gap_s: int = SNAPSHOT_GAP_S,
+                   hide: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """판정 기록(trend_snapshots)으로 본 이슈 구간. run이 실제로 남긴 기록이므로 사후 확신이 없다.
+    기록 사이가 gap_s보다 벌어지면 그 사이는 기록이 끊긴 것으로 본다."""
     times = [r[0] for r in conn.execute(
         "SELECT DISTINCT at FROM trend_snapshots WHERE at > ? AND at <= ? ORDER BY at", (since, until))]
     recorded: list[list[int]] = []
     for t in times:
-        if recorded and t - recorded[-1][1] <= SNAPSHOT_GAP_S:
+        if recorded and t - recorded[-1][1] <= gap_s:
             recorded[-1][1] = t
         else:
             recorded.append([t, t])
@@ -178,7 +204,7 @@ def issue_timeline(conn: sqlite3.Connection, since: int, until: int) -> dict[str
     if not issue_times:
         return {"since": since, "until": until, "recorded": recorded, "stories": []}
 
-    titles.update(display_titles(conn, list(issue_times), until))
+    titles.update(display_titles(conn, list(issue_times), until, hide))
     args = {"now": until, "ids": json.dumps(list(issue_times))}
     first_flag = dict(conn.execute(
         """SELECT story_id, MIN(at) FROM trend_snapshots
@@ -199,16 +225,16 @@ def issue_timeline(conn: sqlite3.Connection, since: int, until: int) -> dict[str
         segments = []
         for t in ts:
             i = index[t]
-            if segments and segments[-1]["_i"] == i - 1 and t - times[i - 1] <= SNAPSHOT_GAP_S:
+            if segments and segments[-1]["_i"] == i - 1 and t - times[i - 1] <= gap_s:
                 segments[-1]["_i"], segments[-1]["last"] = i, t
             else:
                 segments.append({"_i": i, "start": t, "last": t})
         out = []
         for seg in segments:
             j = seg["_i"] + 1
-            follows = j < len(times) and times[j] - seg["last"] <= SNAPSHOT_GAP_S
+            follows = j < len(times) and times[j] - seg["last"] <= gap_s
             out.append({"start": seg["start"], "end": times[j] if follows else seg["last"],
-                        "ongoing": j == len(times) and until - seg["last"] <= SNAPSHOT_GAP_S})
+                        "ongoing": j == len(times) and until - seg["last"] <= gap_s})
         flagged = first_flag[sid]
         before_record = flagged == first_record
         first = first_at.get(sid)
@@ -253,7 +279,8 @@ def outlet_activity(conn: sqlite3.Connection, since: int, until: int) -> dict[st
             "max": max((c for r in rows for c in r["counts"]), default=0)}
 
 
-def feed_status(conn: sqlite3.Connection, at: int, hours: int = 24) -> list[dict[str, Any]]:
+def feed_status(conn: sqlite3.Connection, at: int, hours: int = 24,
+                stale_s: int = COLLECTING_WITHIN_S) -> list[dict[str, Any]]:
     """피드별 수집 상태. 수집 기록(fetch_log)에서 at 이전만 보고 다시 계산한다."""
     since = at - hours * HOUR
     out = []
@@ -293,7 +320,7 @@ def feed_status(conn: sqlite3.Connection, at: int, hours: int = 24) -> list[dict
             state = "critical"
         elif fails:
             state = "warning"
-        elif at - last["fetched_at"] > max(3 * (interval or 300), COLLECTING_WITHIN_S):
+        elif at - last["fetched_at"] > max(3 * (interval or 300), stale_s):
             state = "stale"
         else:
             state = "ok"
@@ -310,8 +337,10 @@ def feed_status(conn: sqlite3.Connection, at: int, hours: int = 24) -> list[dict
     return out
 
 
-def story_flow(conn: sqlite3.Connection, story_id: int, at: int) -> dict[str, Any] | None:
-    """묶음 하나가 언론사들 사이에 퍼진 과정: 기사마다 기사 시각과 수집기가 처음 본 시각."""
+def story_flow(conn: sqlite3.Connection, story_id: int, at: int,
+               hide: frozenset[str] = frozenset()) -> dict[str, Any] | None:
+    """묶음 하나가 언론사들 사이에 퍼진 과정: 기사마다 기사 시각과 수집기가 처음 본 시각.
+    hide에 든 언론사의 기사는 제목 대신 HIDDEN_TITLE을 싣는다."""
     s = conn.execute("SELECT id, title FROM stories WHERE id = ?", (story_id,)).fetchone()
     if s is None:
         return None
@@ -325,7 +354,8 @@ def story_flow(conn: sqlite3.Connection, story_id: int, at: int) -> dict[str, An
     ):
         url = r["url"] if r["url"].startswith(("https://", "http://")) else None
         articles.append({
-            "id": r["id"], "outlet": r["outlet"], "title": r["title"], "url": url, "t": r["t"],
+            "id": r["id"], "outlet": r["outlet"], "title": HIDDEN_TITLE if r["outlet"] in hide else r["title"],
+            "url": url, "t": r["t"],
             "published_at": r["published_at"], "first_seen_at": r["first_seen_at"], "time_flag": r["time_flag"],
             "backfill": bool(r["backfill"]), "photo": bool(r["photo"]), "datable": bool(r["datable"]),
         })
@@ -341,7 +371,7 @@ def story_flow(conn: sqlite3.Connection, story_id: int, at: int) -> dict[str, An
         (story_id, at),
     )]
     flagged = next((p["at"] for p in snapshots if p["is_issue"]), None)
-    title = display_titles(conn, [story_id], at).get(story_id, s["title"])
+    title = display_titles(conn, [story_id], at, hide).get(story_id, HIDDEN_TITLE if hide else s["title"])
     label = labels_at(conn, [story_id], at).get(story_id)
     return {"story_id": s["id"], "title": title, "label": None if label is None else label_dict(label), "at": at,
             "articles": articles, "outlets": outlets, "first_flagged_at": flagged, "snapshots": snapshots}

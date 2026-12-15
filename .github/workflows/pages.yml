@@ -1,0 +1,87 @@
+name: pages
+
+# GitHub Pages 데모: 15분마다 수집·묶기·판정·AI 요약을 한 바퀴 돌리고, 그 시각의 화면을 정적 파일로 배포한다.
+# DB는 Actions 캐시로 실행 사이에 이어 쓴다. 캐시가 지워지면 빈 DB에서 다시 쌓는다.
+# AI 요약은 저장소 시크릿 ANTHROPIC_API_KEY가 있을 때만 돈다. 키는 이 작업 안에서만 쓰고 페이지에는 들어가지 않는다.
+
+on:
+  schedule:
+    - cron: "4,19,34,49 * * * *"  # 정각을 피해 15분마다 (GitHub 사정으로 늦거나 건너뛸 수 있다)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write  # 지난 DB 캐시 지우기
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'jobless-fish/news-radar'  # 포크에서는 돌지 않는다
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -e ".[ai]"
+
+      - name: 지난 DB 가져오기
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: newsdb-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: newsdb-
+
+      - name: 수집·묶기·판정·AI 요약 한 바퀴
+        id: cycle
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            news-radar run --once --ai
+          else
+            echo "::notice::ANTHROPIC_API_KEY 시크릿이 없어 AI 요약 없이 돌립니다"
+            news-radar run --once
+          fi
+
+      - name: DB 저장
+        id: save
+        if: always() && hashFiles('data/news.db') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: newsdb-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: 지난 DB 캐시 지우기
+        if: always() && steps.save.outcome == 'success'  # 새 DB를 저장했을 때만 옛것을 지운다
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --key newsdb- --limit 100 --json key --jq '.[].key' \
+            | grep -vx "newsdb-${{ github.run_id }}-${{ github.run_attempt }}" \
+            | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY" || true
+
+      - name: 정적 사이트 만들기
+        run: news-radar site --out _site --cadence 15
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: 배포
+        id: deploy
+        uses: actions/deploy-pages@v4

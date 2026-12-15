@@ -74,6 +74,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* display를 준 요소도 hidden이면 숨긴다 */
 html, body { margin: 0; }
 body { background: #f9f9f9; }
 :root[data-theme="dark"] body { background: #0b0b0b; }
@@ -297,4 +298,6 @@ table.data tr.off td { color: var(--text-secondary); }
 
 .off-list { margin-top: 10px; color: var(--text-secondary); font-size: 12.5px; }
 .foot { margin-top: 20px; color: var(--text-secondary); font-size: 12.5px; }
+.foot p + p { margin-top: 6px; }
+.foot a { color: inherit; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

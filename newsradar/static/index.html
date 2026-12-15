@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>news-radar · 지금 뜨는 이슈</title>
-<link rel="stylesheet" href="/style.css">
-<script type="module" src="/app.js"></script>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
 </head>
 <body>
 <div class="viz-root">
@@ -23,7 +23,7 @@
   <p id="banner" class="banner" role="status" hidden></p>
 
   <section class="filters" aria-label="보기 설정">
-    <div class="filter">
+    <div class="filter" id="at-filter">
       <span class="filter-label" id="at-label">기준 시각</span>
       <button type="button" id="now" class="seg" aria-pressed="true">지금</button>
       <input type="range" id="at" aria-labelledby="at-label" step="300">
@@ -99,6 +99,10 @@
     <p>제목·링크·시각만 저장합니다. 기사 원문은 각 언론사에 있습니다.
     이슈는 최근 1시간에 기사를 낸 언론사 가운데 <span id="rule">30%(최소 3곳)</span> 이상이 다룬 묶음입니다.
     정각 직후 한꺼번에 나온 보도자료는 출처 하나로, 사진 기사는 세지 않습니다.</p>
+    <p id="static-note" hidden>이 페이지는 GitHub Actions가 정해진 간격으로 수집·판정·AI 요약을 한 번씩 돌려 만든 정적 데모입니다.
+    지난 시각 보기는 <code>news-radar serve</code>에서 쓸 수 있습니다.
+    재배포 금지 고지가 있는 언론사(연합뉴스)의 기사 제목은 싣지 않고 원문 링크만 남깁니다.
+    <a href="https://github.com/jobless-fish/news-radar">소스 코드</a></p>
   </footer>
   <div id="tip" class="tip" role="tooltip" hidden></div>
 </div>
