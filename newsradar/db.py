@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .config import Feed
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS feeds (
@@ -106,6 +106,38 @@ CREATE TABLE IF NOT EXISTS rollup_days (
 """
 
 
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _migrate_v2(conn: sqlite3.Connection) -> None:
+    """같은 사건 기사 묶음(stories). 중간에 멈춰도 다시 실행하면 이어지도록 모든 단계를 멱등하게 둔다."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS stories (
+            id            INTEGER PRIMARY KEY,
+            title         TEXT NOT NULL,        -- 대표 제목: 묶음 중심에 가장 가까운 기사
+            first_at      INTEGER NOT NULL,     -- 묶음 안 가장 이른 기사 시각
+            last_at       INTEGER NOT NULL,     -- 묶음 안 가장 늦은 기사 시각
+            article_count INTEGER NOT NULL,
+            outlet_count  INTEGER NOT NULL,
+            updated_at    INTEGER NOT NULL      -- 묶음에 기사가 마지막으로 붙은 수집 시각
+        )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_stories_last ON stories(last_at)")
+    cols = _columns(conn, "articles")
+    if "story_id" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN story_id INTEGER REFERENCES stories(id) ON DELETE SET NULL")
+    if "story_sim" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN story_sim REAL")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_articles_story ON articles(story_id)")
+    # 0.1.0 초기본에는 fetch_log.excluded가 없었다
+    if "excluded" not in _columns(conn, "fetch_log"):
+        conn.execute("ALTER TABLE fetch_log ADD COLUMN excluded INTEGER")
+
+
+MIGRATIONS = {2: _migrate_v2}
+
+
 def connect(path: str | Path) -> sqlite3.Connection:
     path = Path(path)
     if str(path) != ":memory:":
@@ -116,7 +148,13 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")
     conn.executescript(SCHEMA)
-    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    version = conn.execute("PRAGMA user_version").fetchone()[0] or 1
+    for target in sorted(MIGRATIONS):
+        if version < target:
+            with conn:
+                MIGRATIONS[target](conn)
+                conn.execute(f"PRAGMA user_version = {target}")
+            version = target
     return conn
 
 

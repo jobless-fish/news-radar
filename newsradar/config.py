@@ -46,6 +46,9 @@ class Settings:
     log_retain_days: int = 30
     # 기사 시각이 수집 시각보다 이만큼 넘게 미래면 잘못된 시각으로 본다
     future_tolerance_s: int = 600
+    # 같은 사건 묶기: 묶음 중심과의 제목 유사도 기준값, 묶음이 새 기사를 받는 시간
+    story_threshold: float = 0.35
+    story_window_s: int = 86400
 
 
 @dataclass(frozen=True)
@@ -94,6 +97,8 @@ def parse_config(data: dict) -> Config:
             raise ConfigError(f"{feed.id}: url은 http(s)로 시작해야 합니다")
         seen.add(feed.id)
         feeds.append(feed)
+    if not 0 < settings.story_threshold <= 1:
+        raise ConfigError("story_threshold는 0보다 크고 1 이하입니다")
     if settings.min_interval_s > settings.max_interval_s:
         raise ConfigError("min_interval_s가 max_interval_s보다 큽니다")
     return Config(settings=settings, feeds=tuple(feeds))

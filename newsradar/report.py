@@ -137,3 +137,41 @@ def recent_articles(conn: sqlite3.Connection, limit: int = 20, outlet: str | Non
         flag = "" if r["time_flag"] == "ok" else r["time_flag"]
         rows.append([fmt_kst(r["published_at"]), r["outlet"], _truncate(r["title"], 60), flag])
     return table(["기사 시각", "언론사", "제목", "시각 플래그"], rows)
+
+
+def stories_report(conn: sqlite3.Connection, now: int, hours: int = 6, limit: int = 20,
+                   min_outlets: int = 2) -> str:
+    rows = []
+    for s in conn.execute(
+        """SELECT * FROM stories WHERE last_at >= ? AND outlet_count >= ?
+           ORDER BY outlet_count DESC, article_count DESC, last_at DESC LIMIT ?""",
+        (now - hours * 3600, min_outlets, limit),
+    ):
+        outlets = [r["outlet"] for r in conn.execute(
+            "SELECT outlet, MIN(published_at) AS t FROM articles WHERE story_id = ? GROUP BY outlet ORDER BY t",
+            (s["id"],),
+        )]
+        rows.append([str(s["id"]), fmt_kst(s["first_at"], "%H:%M"), fmt_kst(s["last_at"], "%H:%M"),
+                     str(s["outlet_count"]), str(s["article_count"]), _truncate(s["title"], 50),
+                     _truncate(", ".join(outlets), 36)])
+    head = f"기사 묶음 (최근 {hours}시간, 언론사 {min_outlets}곳 이상, {fmt_kst(now, '%Y-%m-%d %H:%M')} KST)"
+    if not rows:
+        return head + "\n\n해당하는 묶음이 없습니다."
+    return head + "\n\n" + table(["번호", "처음", "마지막", "언론사", "기사", "대표 제목", "언론사 목록"],
+                                 rows, right={0, 3, 4})
+
+
+def story_detail(conn: sqlite3.Connection, story_id: int) -> str:
+    s = conn.execute("SELECT * FROM stories WHERE id = ?", (story_id,)).fetchone()
+    if s is None:
+        return f"{story_id}번 묶음이 없습니다."
+    rows = []
+    for a in conn.execute(
+        "SELECT * FROM articles WHERE story_id = ? ORDER BY published_at, id", (story_id,)
+    ):
+        sim = "시작" if a["story_sim"] is None else f"{a['story_sim']:.2f}"
+        rows.append([fmt_kst(a["published_at"]), a["outlet"], sim, _truncate(a["title"], 60)])
+    head = (f"{story_id}번 묶음: {s['title']}\n"
+            f"언론사 {s['outlet_count']}곳 · 기사 {s['article_count']}건 · "
+            f"{fmt_kst(s['first_at'])} ~ {fmt_kst(s['last_at'])}")
+    return head + "\n\n" + table(["기사 시각", "언론사", "유사도", "제목"], rows, right={2})

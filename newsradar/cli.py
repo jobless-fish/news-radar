@@ -1,4 +1,4 @@
-"""명령줄: news-radar collect | run | status | recent | prune"""
+"""명령줄: news-radar collect | run | status | recent | prune | cluster | stories | story"""
 
 from __future__ import annotations
 
@@ -14,8 +14,9 @@ from .collector import Collector, CollectResult
 from .config import Config, ConfigError, load_config
 from .db import connect, sync_feeds
 from .fetcher import Fetcher
-from .report import recent_articles, status_report
+from .report import recent_articles, status_report, stories_report, story_detail
 from .retention import prune
+from .stories import StoryParams, cluster_pending, rebuild
 from .timeparse import fmt_kst
 
 log = logging.getLogger("newsradar")
@@ -67,6 +68,14 @@ def cmd_collect(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def _story_params(config: Config) -> StoryParams:
+    return StoryParams(threshold=config.settings.story_threshold, window_s=config.settings.story_window_s)
+
+
+# 새 기사가 들어와도 묶기는 이 간격보다 자주 하지 않는다 (IDF를 매번 다시 계산하므로)
+CLUSTER_EVERY_S = 60
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     config, conn = _open(args)
     fetcher = Fetcher(config.settings)
@@ -74,7 +83,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     collector = Collector(conn, config, fetcher)
     log.info("수집 시작: 피드 %d개, DB %s", len(collector.enabled_ids()), config.settings.db_path)
+    params = _story_params(config)
     next_prune = 0.0
+    next_cluster = 0.0
+    pending_cluster = True
     try:
         while not stop.is_set():
             if time.time() >= next_prune:
@@ -86,6 +98,14 @@ def cmd_run(args: argparse.Namespace) -> int:
             try:
                 for r in collector.collect():
                     (log.warning if r.outcome == "error" else log.info)(_describe(r))
+                    pending_cluster = pending_cluster or r.new_articles > 0
+                if pending_cluster and time.time() >= next_cluster:
+                    c = cluster_pending(conn, int(time.time()), params)
+                    if c.assigned:
+                        log.info("묶기: 기사 %d건 (기존 묶음에 %d건, 새 묶음 %d개, 합치기 %d번)",
+                                 c.assigned, c.joined, c.new_stories, c.merged)
+                    pending_cluster = False
+                    next_cluster = time.time() + CLUSTER_EVERY_S
             except Exception:  # DB 잠금 같은 일시 오류로 수집 루프 전체가 죽지 않게 한다
                 log.exception("수집 중 오류. 잠시 뒤 다시 시도합니다")
                 stop.wait(30)
@@ -124,6 +144,31 @@ def cmd_prune(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cluster(args: argparse.Namespace) -> int:
+    config, conn = _open(args)
+    params = _story_params(config)
+    if args.threshold is not None:
+        params = replace(params, threshold=args.threshold)
+    started = time.monotonic()
+    fn = rebuild if args.rebuild else cluster_pending
+    c = fn(conn, int(time.time()), params)
+    print(f"기사 {c.assigned}건 배정: 기존 묶음에 {c.joined}건, 새 묶음 {c.new_stories}개, 묶음 합치기 {c.merged}번 "
+          f"(기준값 {params.threshold}, {time.monotonic() - started:.1f}초)")
+    return 0
+
+
+def cmd_stories(args: argparse.Namespace) -> int:
+    _, conn = _open(args)
+    print(stories_report(conn, int(time.time()), hours=args.hours, limit=args.n, min_outlets=args.min_outlets))
+    return 0
+
+
+def cmd_story(args: argparse.Namespace) -> int:
+    _, conn = _open(args)
+    print(story_detail(conn, args.id))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="news-radar", description="국내 언론사 RSS 수집기")
     parser.add_argument("--config", default="feeds.toml", help="설정 파일 (기본 feeds.toml)")
@@ -151,6 +196,21 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("prune", help="지난 날짜 집계 후 오래된 기사 삭제")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_prune)
+
+    p = sub.add_parser("cluster", help="묶음이 없는 기사를 같은 사건끼리 묶기 (run은 스스로 함)")
+    p.add_argument("--rebuild", action="store_true", help="묶음을 모두 지우고 처음부터 다시")
+    p.add_argument("--threshold", type=float, help="이번만 쓸 유사도 기준값")
+    p.set_defaults(func=cmd_cluster)
+
+    p = sub.add_parser("stories", help="여러 언론사가 다룬 기사 묶음")
+    p.add_argument("--hours", type=int, default=6)
+    p.add_argument("-n", type=int, default=20)
+    p.add_argument("--min-outlets", type=int, default=2)
+    p.set_defaults(func=cmd_stories)
+
+    p = sub.add_parser("story", help="묶음 하나의 기사 목록")
+    p.add_argument("id", type=int)
+    p.set_defaults(func=cmd_story)
     return parser
 
 

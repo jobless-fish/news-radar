@@ -13,6 +13,7 @@ import statistics
 from dataclasses import dataclass
 
 from .config import Settings
+from .stories import refresh_after_prune
 from .timeparse import TRUSTED_TIME_FLAGS, kst_day_index, kst_day_label, kst_day_start
 
 _TRUSTED_SQL = ",".join(f"'{f}'" for f in TRUSTED_TIME_FLAGS)
@@ -109,4 +110,6 @@ def prune(conn: sqlite3.Connection, settings: Settings, now: int, *, dry_run: bo
         days = rollup_closed_days(conn, now)
         n_articles = conn.execute("DELETE FROM articles WHERE first_seen_at < ?", (article_cutoff,)).rowcount
         n_logs = conn.execute("DELETE FROM fetch_log WHERE fetched_at < ?", (log_cutoff,)).rowcount
+        if n_articles:
+            refresh_after_prune(conn)
     return PruneResult(days, n_articles, n_logs, article_cutoff, dry_run=False)
