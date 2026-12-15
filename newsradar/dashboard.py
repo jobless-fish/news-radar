@@ -400,7 +400,7 @@ def feed_status(conn: sqlite3.Connection, at: int, hours: int = 24,
     """피드별 수집 상태. 수집 기록(fetch_log)에서 at 이전만 보고 다시 계산한다."""
     since = at - hours * HOUR
     out = []
-    for f in conn.execute("SELECT id, outlet, category, enabled FROM feeds ORDER BY enabled DESC, rowid"):
+    for f in conn.execute("SELECT id, outlet, category, enabled, note FROM feeds ORDER BY enabled DESC, rowid"):
         last = conn.execute(
             """SELECT fetched_at, outcome, http_status, interval_s, error FROM fetch_log
                WHERE feed_id = ? AND fetched_at <= ? ORDER BY fetched_at DESC, id DESC LIMIT 1""",
@@ -442,6 +442,7 @@ def feed_status(conn: sqlite3.Connection, at: int, hours: int = 24,
             state = "ok"
         out.append({
             "id": f["id"], "outlet": f["outlet"], "category": f["category"], "enabled": bool(f["enabled"]),
+            "note": f["note"],
             "state": state, "last_fetch_at": last["fetched_at"] if last else None, "last_ok_at": last_ok,
             "last_outcome": last["outcome"] if last else None, "http_status": last["http_status"] if last else None,
             "last_error": last["error"] if last and last["outcome"] == "error" else None,

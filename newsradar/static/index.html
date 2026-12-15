@@ -14,8 +14,10 @@
   <!-- 왼쪽 메뉴 (휴대폰에서는 위쪽 막대) -->
   <aside class="side" aria-label="메뉴">
     <div class="brand">
-      <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.2-6.2"/><circle class="fill" cx="12" cy="12" r="1.4"/></svg>
-      <span class="brand-name">news-radar</span>
+      <a class="brand-link" id="brand-link" data-view="overview" href="./" title="한눈에 보기로">
+        <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6.2-6.2"/><circle class="fill" cx="12" cy="12" r="1.4"/></svg>
+        <span class="brand-name">news-radar</span>
+      </a>
       <button type="button" id="theme" class="icon-btn" aria-label="화면 색 바꾸기">자동</button>
     </div>
     <div class="status-card" id="status-card">
@@ -46,7 +48,6 @@
     <header class="page-head">
       <div class="page-titles">
         <h1 id="page-title">한눈에 보기</h1>
-        <p class="page-sub" id="page-sub"></p>
         <p class="mobile-asof" id="mobile-asof"></p>
       </div>
       <section class="filters" aria-label="보기 설정">
@@ -71,13 +72,21 @@
       <!-- 개요: 한 화면에 전체 흐름 -->
       <section class="view" id="view-overview" data-view="overview">
         <div class="kpis" id="kpis" aria-label="요약"></div>
-        <div class="grid two" id="ov-row-a">
+        <div class="ov-grid" id="ov-grid">
           <section class="card primary" id="ov-brief-card" aria-labelledby="ov-brief-title" hidden>
             <div class="card-head">
               <h2 id="ov-brief-title">지금 브리핑 <span class="ai-badge" title="AI가 기사 제목만 보고 쓴 문장">AI</span></h2>
               <p class="sub" id="ov-brief-sub"></p>
             </div>
             <div id="ov-brief"></div>
+          </section>
+          <section class="card" aria-labelledby="ov-hot-title">
+            <div class="card-head">
+              <h2 id="ov-hot-title">HOT 이슈 TOP 5</h2>
+              <p class="sub" id="ov-hot-sub"></p>
+              <a class="more" data-go="hot">전체 보기</a>
+            </div>
+            <div id="ov-hot"></div>
           </section>
           <section class="card" aria-labelledby="ov-cats-title">
             <div class="card-head">
@@ -88,30 +97,13 @@
             <div id="ov-cats"></div>
           </section>
         </div>
-        <div class="grid two wide-left">
-          <section class="card" aria-labelledby="ov-hot-title">
-            <div class="card-head">
-              <h2 id="ov-hot-title">HOT 이슈 TOP 5</h2>
-              <p class="sub" id="ov-hot-sub"></p>
-              <a class="more" data-go="hot">전체 보기</a>
-            </div>
-            <div id="ov-hot"></div>
-          </section>
-          <section class="card" aria-labelledby="ov-story-title">
-            <div class="card-head">
-              <h2 id="ov-story-title">언론사별 확산</h2>
-              <p class="sub">선택한 묶음을 어느 언론사가 언제 다뤘는지</p>
-            </div>
-            <div id="ov-story" class="story"></div>
-          </section>
-        </div>
-        <section class="card" aria-labelledby="ov-flow-title">
+        <section class="card" aria-labelledby="ov-wave-title">
           <div class="card-head">
-            <h2 id="ov-flow-title">이슈 흐름</h2>
-            <p class="sub" id="ov-flow-sub"></p>
-            <a class="more" data-go="flow">자세히</a>
+            <div class="head-line"><h2 id="ov-wave-title">카테고리 흐름</h2><span class="legend inline" id="ov-wave-legend"></span></div>
+            <p class="sub" id="ov-wave-sub"></p>
+            <a class="more" data-go="category">자세히</a>
           </div>
-          <div id="ov-flow"></div>
+          <div id="ov-wave" class="wave"></div>
         </section>
       </section>
 
@@ -186,7 +178,7 @@
       </section>
     </main>
 
-    <footer class="foot">
+    <footer class="foot" id="foot">
       <p>기사 원문은 각 언론사에 있습니다.
       이슈는 최근 1시간에 기사를 낸 언론사 가운데 <span id="rule">30%(최소 3곳)</span> 이상이 다룬 묶음입니다.
       정각 직후 한꺼번에 나온 보도자료는 출처 하나로, 사진 기사는 세지 않습니다.</p>

@@ -194,6 +194,17 @@ def test_sync_resets_cache_when_url_changes_and_disables_removed_feeds(make_rig)
     assert rows["b"]["enabled"] == 0
 
 
+def test_sync_keeps_feed_note_current(make_rig):
+    rig = make_rig(feeds=(FEED_A,))
+    noted = Feed(id="a", outlet=FEED_A.outlet, url=FEED_A.url, enabled=False, note="예비 피드: 경제지가 이미 넷")
+    sync_feeds(rig.conn, (noted,))
+    row = rig.rows("SELECT enabled, note FROM feeds WHERE id = 'a'")[0]
+    assert (row["enabled"], row["note"]) == (0, "예비 피드: 경제지가 이미 넷")
+    sync_feeds(rig.conn, (FEED_A,))  # 메모를 지우면 DB에서도 지운다
+    row = rig.rows("SELECT enabled, note FROM feeds WHERE id = 'a'")[0]
+    assert (row["enabled"], row["note"]) == (1, None)
+
+
 def test_section_from_category_tag_or_url(make_rig):
     rig = make_rig()
     body = f"""<?xml version="1.0" encoding="utf-8"?>

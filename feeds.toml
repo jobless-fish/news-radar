@@ -109,31 +109,35 @@ outlet = "한겨레"
 url = "https://www.hani.co.kr/rss/"
 enabled = false
 ai_allowed = false       # 피드 저작권 고지: "AI 학습 및 활용 금지"
-note = "2026-12-15 수집기 User-Agent로 요청하면 403. 우회하지 않고 꺼 둔다. pubDate도 없다"
+note = "2026-12-15부터 이 수집기의 User-Agent로 요청하면 403(접근 거부). 우회하지 않고 꺼 둔다. 기사 시각(pubDate)도 없다"
 
 [[feeds]]
 id = "fnnews"
 outlet = "파이낸셜뉴스"
 url = "https://www.fnnews.com/rss/r20/fn_realnews_all.xml"
 enabled = false
+note = "예비. 2026-12-15 점검 때 정상(시간당 약 13건)이었지만 경제지가 이미 4곳이라 꺼 둠. 조건부 요청(ETag·Last-Modified)이 없어 매번 전체를 받는다"
 
 [[feeds]]
 id = "sedaily"
 outlet = "서울경제"
 url = "https://www.sedaily.com/rss/newsall"
 enabled = false
+note = "예비. 점검 때 정상(시간당 약 20건)이었지만 경제지가 이미 4곳이라 꺼 둠. 조건부 요청이 없다"
 
 [[feeds]]
 id = "heraldcorp"
 outlet = "헤럴드경제"
 url = "https://biz.heraldcorp.com/rss/google/newsAll"
 enabled = false
+note = "예비. 점검 때 정상이었지만 한 번에 300건(약 22시간분)을 매번 다 받아야 한다(조건부 요청 없음). 경제지가 이미 4곳"
 
 [[feeds]]
 id = "asiae"
 outlet = "아시아경제"
 url = "https://www.asiae.co.kr/rss/all.htm"
 enabled = false
+note = "예비. 점검 때 정상이었지만 시간당 약 68건으로 통신사만큼 많아 경제 기사 비중이 지나치게 커진다. 조건부 요청이 없다"
 
 
 [[feeds]]
@@ -141,22 +145,25 @@ id = "kmib"
 outlet = "국민일보"
 url = "https://www.kmib.co.kr/rss/data/kmibRssAll.xml"
 enabled = false
-note = "pubDate가 CDATA 안에 공백과 함께 들어 있다. 미래 시각 기사가 가끔 섞인다"
+note = "기사 시각을 믿기 어려워 꺼 둠. pubDate가 CDATA 안에 공백과 함께 들어 있고, 점검 때 가장 최근 기사 시각이 지금보다 14시간 뒤(미래)로 읽혔다"
 
 [[feeds]]
 id = "bloter"
 outlet = "블로터"
 url = "https://www.bloter.net/rss/allArticle.xml"
 enabled = false
+note = "예비. 점검 때 정상(시간당 약 3건, 조건부 요청 지원). IT는 전자신문 한 곳으로 시작했다"
 
 [[feeds]]
 id = "zdnet"
 outlet = "지디넷코리아"
 url = "https://feeds.feedburner.com/zdkorea"
 enabled = false
+note = "예비. 점검 때 정상이었지만 가장 최근 기사가 3시간 넘게 지난 것이었다(갱신이 느림). IT는 전자신문 한 곳으로 시작했다"
 
 [[feeds]]
 id = "yonhapnewstv"
 outlet = "연합뉴스TV"
 url = "https://www.yonhapnewstv.co.kr/browse/feed/"
 enabled = false
+note = "예비. 피드에 11건(약 25분분)만 담겨 아주 자주 받아야 하고, 연합뉴스와 같은 계열이라 같은 기사를 출처 둘로 셀 수 있다"

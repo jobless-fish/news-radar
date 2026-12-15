@@ -23,16 +23,16 @@ def conn(tmp_path):
     with c:
         for i, o in enumerate(OUTLETS):
             feed(c, f"f{i}", o)
-        feed(c, "off", "꺼진일보", enabled=0)
+        feed(c, "off", "꺼진일보", enabled=0, note="예비 피드")
     yield c
     c.close()
 
 
-def feed(conn, fid, outlet, enabled=1):
+def feed(conn, fid, outlet, enabled=1, note=None):
     conn.execute(
-        """INSERT INTO feeds (id, outlet, url, category, enabled, ai_allowed, tz_policy)
-           VALUES (?, ?, ?, '전체', ?, 1, 'strict')""",
-        (fid, outlet, f"https://feeds.example.com/{fid}.xml", enabled),
+        """INSERT INTO feeds (id, outlet, url, category, enabled, ai_allowed, tz_policy, note)
+           VALUES (?, ?, ?, '전체', ?, 1, 'strict', ?)""",
+        (fid, outlet, f"https://feeds.example.com/{fid}.xml", enabled, note),
     )
 
 
@@ -245,6 +245,7 @@ def test_feed_states(conn):
     assert states["f4"]["state"] == "ok" and states["f4"]["quiet_share"] == 1.0
     assert states["f5"]["state"] == "none"
     assert states["off"]["state"] == "off"
+    assert (states["off"]["note"], states["f0"]["note"]) == ("예비 피드", None)
     # 지난 시각으로 보면 그때까지의 기록만 본다: f1은 첫 실패 직후라 재시도 중이었다
     past = {f["id"]: f for f in dashboard.feed_status(conn, NOW - 850)}
     assert (past["f1"]["state"], past["f1"]["consecutive_failures"]) == ("warning", 1)

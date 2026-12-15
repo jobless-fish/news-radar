@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .config import Feed
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS feeds (
@@ -208,7 +208,13 @@ def _migrate_v5(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE articles ADD COLUMN section TEXT")
 
 
-MIGRATIONS = {2: _migrate_v2, 3: _migrate_v3, 4: _migrate_v4, 5: _migrate_v5}
+def _migrate_v6(conn: sqlite3.Connection) -> None:
+    """피드 메모(설정의 note). 꺼 둔 피드는 왜 껐는지 수집 상태 화면에 보여 준다."""
+    if "note" not in _columns(conn, "feeds"):
+        conn.execute("ALTER TABLE feeds ADD COLUMN note TEXT")
+
+
+MIGRATIONS = {2: _migrate_v2, 3: _migrate_v3, 4: _migrate_v4, 5: _migrate_v5, 6: _migrate_v6}
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -238,10 +244,11 @@ def sync_feeds(conn: sqlite3.Connection, feeds: tuple[Feed, ...]) -> None:
         for f in feeds:
             conn.execute(
                 """
-                INSERT INTO feeds (id, outlet, url, category, enabled, ai_allowed, tz_policy)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO feeds (id, outlet, url, category, enabled, ai_allowed, tz_policy, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     outlet = excluded.outlet,
+                    note = excluded.note,
                     category = excluded.category,
                     enabled = excluded.enabled,
                     ai_allowed = excluded.ai_allowed,
@@ -251,7 +258,7 @@ def sync_feeds(conn: sqlite3.Connection, feeds: tuple[Feed, ...]) -> None:
                     body_hash = CASE WHEN feeds.url = excluded.url THEN feeds.body_hash END,
                     url = excluded.url
                 """,
-                (f.id, f.outlet, f.url, f.category, int(f.enabled), int(f.ai_allowed), f.tz_policy),
+                (f.id, f.outlet, f.url, f.category, int(f.enabled), int(f.ai_allowed), f.tz_policy, f.note or None),
             )
         ids = [f.id for f in feeds]
         placeholders = ",".join("?" * len(ids)) or "''"
