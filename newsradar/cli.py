@@ -1,4 +1,5 @@
-"""명령줄: news-radar collect | run | status | recent | prune | cluster | stories | story | trends | issues | serve"""
+"""명령줄: news-radar collect | run | status | recent | prune | cluster | stories | story | trends | issues
+| summarize | serve"""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from .fetcher import Fetcher
 from .report import issues_report, recent_articles, status_report, stories_report, story_detail, trends_report
 from .retention import prune
 from .stories import StoryParams, cluster_pending, rebuild
+from .summaries import AIParams, Labeler, Summarizer
 from .timeparse import KST, fmt_kst
 from .trends import IssueWatcher, Trend, TrendParams, compute_trends
 
@@ -79,6 +81,20 @@ def _trend_params(config: Config) -> TrendParams:
                        min_outlets=s.issue_min_outlets, share=s.issue_share)
 
 
+def _ai_params(config: Config) -> AIParams:
+    s = config.settings
+    return AIParams(model=s.ai_model, effort=s.ai_effort, daily_limit=s.ai_daily_limit)
+
+
+def _make_labeler(config: Config, inline: bool = False) -> Labeler | None:
+    try:
+        import anthropic  # noqa: F401
+    except ImportError:
+        log.error("AI 요약에는 anthropic 패키지가 필요합니다: pip install -e \".[ai]\"")
+        return None
+    return Labeler(Summarizer(_ai_params(config)), inline=inline)
+
+
 # 새 기사가 들어와도 묶기는 이 간격보다 자주 하지 않는다 (IDF를 매번 다시 계산하므로)
 CLUSTER_EVERY_S = 60
 # 이슈 판정을 기록하는 간격
@@ -99,6 +115,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     log.info("수집 시작: 피드 %d개, DB %s", len(collector.enabled_ids()), config.settings.db_path)
     params = _story_params(config)
     watcher = IssueWatcher(_trend_params(config))
+    labeler = _make_labeler(config) if args.ai or config.settings.ai_enabled else None
+    if labeler is not None:
+        log.info("AI 요약 켬: %s, 하루 최대 %d번", labeler.params.model, labeler.params.daily_limit)
     next_prune = 0.0
     next_cluster = 0.0
     next_snapshot = 0.0
@@ -125,25 +144,33 @@ def cmd_run(args: argparse.Namespace) -> int:
                     next_cluster = time.time() + CLUSTER_EVERY_S
                     check_issues = True
                 # 판정은 묶은 직후마다(최대 1분 간격), 기록은 5분마다와 새 이슈가 생길 때
+                board = None
                 if check_issues or time.time() >= next_snapshot:
                     save = time.time() >= next_snapshot
-                    _, new_issues = watcher.check(conn, int(time.time()), save=save)
+                    board, new_issues = watcher.check(conn, int(time.time()), save=save)
                     for t in new_issues:
                         log.info(_describe_issue(t))
                     if save:
                         next_snapshot = time.time() + SNAPSHOT_EVERY_S
                     check_issues = False
+                if labeler is not None:  # 판정 직후에는 새 일을 내고, 그 사이에는 끝난 결과만 저장한다
+                    for note in labeler.tick(conn, int(time.time()), board):
+                        log.info(note)
             except Exception:  # DB 잠금 같은 일시 오류로 수집 루프 전체가 죽지 않게 한다
                 log.exception("수집 중 오류. 잠시 뒤 다시 시도합니다")
                 stop.wait(30)
                 continue
             wake = collector.next_wakeup()
             delay = 30.0 if wake is None else min(max(wake - time.time(), 1.0), 60.0)
+            if labeler is not None and labeler.busy:
+                delay = min(delay, 5.0)  # AI 결과를 곧 저장하도록 자주 깬다
             stop.wait(delay)
     except KeyboardInterrupt:
         pass
     finally:
         log.info("수집 종료")
+        if labeler is not None:
+            labeler.close()
         fetcher.close()
         conn.close()
     return 0
@@ -217,6 +244,33 @@ def cmd_issues(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_summarize(args: argparse.Namespace) -> int:
+    """지금(또는 지난 구간을 step 간격으로 따라가며) 이슈를 AI로 요약한다.
+    지난 구간을 줄 때는 그 시각에 알던 제목만 보내고 그 시각에 저장한 것으로 남겨, run이 그때 돌았던 것처럼 채운다."""
+    config, conn = _open(args)
+    labeler = _make_labeler(config, inline=True)
+    if labeler is None:
+        return 2
+    params = _trend_params(config)
+    start = _parse_at(args.start) if args.start else _parse_at(None)
+    end = _parse_at(args.end) if args.end else start
+    if end < start:
+        print("오류: --to가 --from보다 이릅니다", file=sys.stderr)
+        return 2
+    if args.step < 1:
+        print("오류: --step은 1분 이상이어야 합니다", file=sys.stderr)
+        return 2
+    t = start
+    while t <= end:
+        for note in labeler.tick(conn, t, compute_trends(conn, t, params)):
+            print(f"{fmt_kst(t, '%H:%M')} {note}")
+        if labeler.disabled:
+            print(f"오류: {labeler.disabled}", file=sys.stderr)
+            return 1
+        t += args.step * 60
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     from .web import serve
 
@@ -239,6 +293,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_collect)
 
     p = sub.add_parser("run", help="계속 돌면서 피드마다 정해진 주기로 수집")
+    p.add_argument("--ai", action="store_true", help="이슈를 Claude로 요약 (설정의 ai_enabled와 같음)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("status", help="피드별 수집 상태")
@@ -277,6 +332,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("issues", help="이슈 이력 (run이 남긴 판정 기록)")
     p.add_argument("--hours", type=int, default=24)
     p.set_defaults(func=cmd_issues)
+
+    p = sub.add_parser("summarize", help="이슈를 AI로 요약 (run --ai는 스스로 함)")
+    p.add_argument("--from", dest="start", help='지난 구간 시작, KST "YYYY-MM-DD HH:MM" (빼면 지금 한 번)')
+    p.add_argument("--to", dest="end", help="지난 구간 끝 (빼면 시작과 같음)")
+    p.add_argument("--step", type=int, default=5, help="지난 구간을 따라갈 간격(분), 기본 5")
+    p.set_defaults(func=cmd_summarize)
 
     p = sub.add_parser("serve", help="대시보드 웹 서버 (읽기 전용, run과 함께 돌려도 됨)")
     p.add_argument("--host", default="127.0.0.1", help="기본 127.0.0.1 (밖에서 보려면 0.0.0.0)")

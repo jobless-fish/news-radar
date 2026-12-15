@@ -11,6 +11,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+ai = ["anthropic>=2.21"]
 
 [project.scripts]
 news-radar = "newsradar.cli:main"

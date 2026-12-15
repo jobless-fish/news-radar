@@ -28,6 +28,8 @@ def test_bundled_feeds_toml_is_valid():
     ({"settings": {"story_threshold": 0}}, "story_threshold"),
     ({"settings": {"issue_share": 1.5}}, "issue_share"),
     ({"settings": {"issue_min_outlets": 1}}, "issue_min_outlets"),
+    ({"settings": {"ai_effort": "none"}}, "ai_effort"),
+    ({"settings": {"ai_daily_limit": -1}}, "ai_daily_limit"),
 ])
 def test_config_errors(data, message):
     with pytest.raises(ConfigError, match=message):
@@ -99,3 +101,37 @@ def test_new_issue_log_line():
                                       "뉴시스, 연합뉴스, 이데일리, 조선일보)")
     plain = cli._describe_issue(Trend(**{**t.__dict__, "sources": 4}))
     assert "동시 공개" not in plain and "(언론사 4곳: 뉴시스" in plain
+
+
+def test_summarize_replays_a_period(tmp_path, capsys, monkeypatch):
+    """지난 구간을 따라가며 그 시각에 알던 제목으로 요약하고, 그 시각에 저장한 것으로 남긴다."""
+    from test_summaries import BLOCKED, OUTLETS, FakeClient, article, feed, issue_story, labeler
+
+    from newsradar.db import connect
+
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    with conn:
+        for i, o in enumerate(OUTLETS):
+            feed(conn, f"f{i}", o)
+        feed(conn, "blocked", BLOCKED, ai_allowed=0)
+        s = issue_story(conn)  # 10:25부터 기사
+        article(conn, s, OUTLETS[4], conn.execute("SELECT MAX(first_seen_at) FROM articles").fetchone()[0] + 600,
+                "늦게 본 제목")
+    conn.close()
+    client = FakeClient()
+    monkeypatch.setattr(cli, "_make_labeler", lambda config, inline=False: labeler(client, regrow=1))
+    config = tmp_path / "empty.toml"
+    config.write_text("")
+    args = ["--config", str(config), "--db", str(db), "summarize", "--from", "2026-12-15 10:30",
+            "--to", "2026-12-15 10:50", "--step", "10"]
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert "10:30 AI 요약" in out and "10:30 AI 브리핑" in out
+    conn = connect(db)
+    rows = conn.execute("SELECT created_at, basis_at, titles_n FROM story_labels ORDER BY id").fetchall()
+    conn.close()
+    # 10:30에는 네 곳, 10:50에는 10:42에 처음 본 제목까지 (10:40에는 아직 몰랐다)
+    assert [r["titles_n"] for r in rows] == [4, 5]
+    assert all(r["created_at"] == r["basis_at"] for r in rows)
+    assert main(args[:-2] + ["--step", "0"]) == 2

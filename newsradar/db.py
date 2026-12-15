@@ -156,7 +156,52 @@ def _migrate_v3(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_story ON trend_snapshots(story_id, at)")
 
 
-MIGRATIONS = {2: _migrate_v2, 3: _migrate_v3}
+def _migrate_v4(conn: sqlite3.Connection) -> None:
+    """AI 이름·요약과 브리핑(5단계). 다시 만들 때마다 한 줄씩 쌓아, 지난 시각 보기에서 그때의 요약을 보여 준다."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS story_labels (
+            id            INTEGER PRIMARY KEY,
+            story_id      INTEGER NOT NULL,   -- 묶음이 합쳐지면 남는 묶음 번호로 옮긴다
+            created_at    INTEGER NOT NULL,   -- 저장한 시각 (화면에 보이기 시작한 시각)
+            basis_at      INTEGER NOT NULL,   -- 이 시각까지 본 제목으로 만들었다
+            model         TEXT NOT NULL,
+            status        TEXT NOT NULL,      -- ok | refused | error
+            input_hash    TEXT NOT NULL,      -- 모델과 보낸 기사 목록. 같은 입력으로 다시 묻지 않는다
+            article_ids   TEXT NOT NULL,      -- 보낸 기사 id (JSON)
+            titles_n      INTEGER NOT NULL,
+            outlets_n     INTEGER NOT NULL,
+            name          TEXT,
+            summary       TEXT,
+            angle         TEXT,
+            mixed         INTEGER,
+            error         TEXT,
+            input_tokens  INTEGER,
+            output_tokens INTEGER,
+            latency_ms    INTEGER
+        )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_labels_story ON story_labels(story_id, created_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_labels_time ON story_labels(created_at)")
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS briefings (
+            id            INTEGER PRIMARY KEY,
+            created_at    INTEGER NOT NULL,
+            basis_at      INTEGER NOT NULL,
+            model         TEXT NOT NULL,
+            status        TEXT NOT NULL,      -- ok | refused | error
+            input_hash    TEXT NOT NULL,
+            story_ids     TEXT NOT NULL,      -- 브리핑에 넣은 이슈 묶음 (JSON)
+            lines         TEXT,               -- 브리핑 줄 (JSON)
+            error         TEXT,
+            input_tokens  INTEGER,
+            output_tokens INTEGER,
+            latency_ms    INTEGER
+        )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_briefings_time ON briefings(created_at)")
+
+
+MIGRATIONS = {2: _migrate_v2, 3: _migrate_v3, 4: _migrate_v4}
 
 
 def connect(path: str | Path) -> sqlite3.Connection:

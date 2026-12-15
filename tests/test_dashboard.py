@@ -99,7 +99,7 @@ def test_overview_board_and_summary(conn):
     assert rows[0]["outlet_names"] == OUTLETS[:4]
     assert data["board"]["issue_min"] == 3
     m = data["summary"]
-    assert (m["issues"], m["top_issue"], m["active_outlets"]) == (1, "이슈", 10)
+    assert (m["issues"], m["top_issue"], m["top_issue_id"], m["active_outlets"]) == (1, "이슈", issue, 10)
     assert m["new_articles_1h"] == 16
     assert m["lag_p50_s"] == 120
     assert (m["feeds_ok"], m["feeds_enabled"], m["collecting"]) == (10, 10, True)
@@ -146,6 +146,48 @@ def test_story_flow_marks_uncounted_and_drops_unsafe_links(conn):
     assert by_outlet[OUTLETS[1]]["photo"] and by_outlet[OUTLETS[1]]["url"].startswith("https://")
     assert not by_outlet[OUTLETS[2]]["datable"]
     assert flow["outlets"][0] == OUTLETS[0]  # 센 기사를 낸 언론사가 먼저
+
+
+def label(conn, story_id, at, name, status="ok", model="claude-haiku-5-5"):
+    conn.execute(
+        """INSERT INTO story_labels (story_id, created_at, basis_at, model, status, input_hash, article_ids,
+               titles_n, outlets_n, name, summary, angle, mixed)
+           VALUES (?, ?, ?, ?, ?, 'h', '[]', 4, 4, ?, ?, '', 0)""",
+        (story_id, at, at, model, status, *((name, f"{name} 요약.") if status == "ok" else (None, None))),
+    )
+
+
+def briefing(conn, at, story_ids, lines):
+    conn.execute(
+        """INSERT INTO briefings (created_at, basis_at, model, status, input_hash, story_ids, lines)
+           VALUES (?, ?, 'claude-haiku-5-5', 'ok', 'h', ?, ?)""",
+        (at, at, json.dumps(story_ids), json.dumps(lines, ensure_ascii=False)),
+    )
+
+
+def test_ai_fields_follow_the_clock(conn):
+    with conn:
+        issue, small = busy_hour(conn)
+        assert dashboard.overview(conn, NOW, TrendParams())["ai"]["seen"] is False
+        conn.execute("UPDATE feeds SET ai_allowed = 0 WHERE id = 'f9'")
+        label(conn, issue, NOW - 900, "첫 이름")
+        label(conn, issue, NOW - 300, "고친 이름")
+        label(conn, issue, NOW - 200, "", status="error")  # 실패한 줄은 보이지 않는다
+        briefing(conn, NOW - 600, [issue], ["첫 브리핑"])
+    ai = json.loads(json.dumps(dashboard.overview(conn, NOW, TrendParams())["ai"]))
+    assert ai["seen"] is True and ai["excluded_outlets"] == [OUTLETS[9]]
+    assert list(ai["labels"]) == [str(issue)]
+    assert ai["labels"][str(issue)]["name"] == "고친 이름"
+    assert ai["labels"][str(issue)]["model_name"] == "Claude Haiku 5.5"
+    assert ai["briefing"]["lines"] == ["첫 브리핑"] and ai["briefing"]["story_ids"] == [issue]
+    # 지난 시각에는 그때 저장돼 있던 것만
+    then = dashboard.overview(conn, NOW - 600, TrendParams())["ai"]
+    assert then["labels"][issue]["name"] == "첫 이름"
+    assert dashboard.overview(conn, NOW - 1000, TrendParams())["ai"]["seen"] is False
+    assert dashboard.story_flow(conn, issue, NOW)["label"]["name"] == "고친 이름"
+    assert dashboard.story_flow(conn, small, NOW)["label"] is None
+    # 브리핑은 한 시간이 지나면 내린다
+    assert dashboard.overview(conn, NOW - 600 + 3600, TrendParams())["ai"]["briefing"] is None
 
 
 def test_feed_states(conn):

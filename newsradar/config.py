@@ -54,6 +54,11 @@ class Settings:
     issue_min_outlets: int = 3
     issue_share: float = 0.3
     heat_half_life_s: int = 1800
+    # AI 이름·요약(5단계). 켜면 run이 이슈마다 Claude를 부른다 (run --ai로도 켤 수 있다)
+    ai_enabled: bool = False
+    ai_model: str = "claude-haiku-5-5"
+    ai_effort: str = "low"
+    ai_daily_limit: int = 300   # 하루(KST) API 호출 상한
 
 
 @dataclass(frozen=True)
@@ -108,6 +113,10 @@ def parse_config(data: dict) -> Config:
         raise ConfigError("issue_share는 0보다 크고 1 이하입니다")
     if settings.issue_min_outlets < 2:
         raise ConfigError("issue_min_outlets는 2 이상입니다")
+    if settings.ai_effort not in {"low", "medium", "high", "xhigh", "max"}:
+        raise ConfigError("ai_effort는 low, medium, high, xhigh, max 중 하나입니다")
+    if settings.ai_daily_limit < 0:
+        raise ConfigError("ai_daily_limit는 0 이상입니다")
     if settings.min_interval_s > settings.max_interval_s:
         raise ConfigError("min_interval_s가 max_interval_s보다 큽니다")
     return Config(settings=settings, feeds=tuple(feeds))

@@ -220,6 +220,7 @@ function renderAll() {
   renderHeader();
   renderBanner();
   renderKpis();
+  renderBrief();
   renderBoard();
   renderStory();
   renderTimeline();
@@ -299,7 +300,8 @@ function renderKpis() {
   const m = d.summary;
   const word = state.live ? "지금" : "그때";
   $("kpis").replaceChildren(
-    tile(`${word} 이슈`, num.format(m.issues), "개", m.top_issue ?? "기준을 넘은 묶음 없음"),
+    tile(`${word} 이슈`, num.format(m.issues), "개",
+      labelOf(m.top_issue_id)?.name ?? m.top_issue ?? "기준을 넘은 묶음 없음"),
     tile("활동 언론사", num.format(m.active_outlets), "곳", `최근 1시간 · 이슈 기준 ${m.issue_min}곳 이상`),
     tile("최근 1시간 새 기사", num.format(m.new_articles_1h), "건", null, sparkline(m.hourly, d.at)),
     tile("수집 지연 중앙값", dur(m.lag_p50_s), null,
@@ -402,8 +404,7 @@ function renderBoard() {
     h("td", { class: "c-rank num", text: i + 1 }),
     h("td", { class: "c-issue" }, r.is_issue ? h("span", { class: "issue-mark", text: "이슈" }) : null),
     h("td", {},
-      h("button", { type: "button", class: "pick", text: r.title, title: r.title,
-        "aria-pressed": String(r.story_id === state.selected), onclick: () => select(r.story_id) }),
+      pickButton(r),
       h("div", { class: "meta" }, chips, r.outlet_names.join(" · "))),
     h("td", { class: "c-bar" }, barcell),
     h("td", { class: "c-heat num", text: r.heat.toFixed(1) }),
@@ -416,6 +417,54 @@ function renderBoard() {
 
 function chip(text) {
   return h("span", { class: "chip", text });
+}
+
+/* ---------- AI 이름·요약 ---------- */
+
+// 이 기준 시각까지 저장된 AI 이름. 없으면 대표 제목을 그대로 쓴다.
+function labelOf(id) {
+  const ai = state.data && state.data.ai;
+  return ai && ai.labels ? ai.labels[id] ?? null : null;
+}
+function aiBadge() {
+  return h("span", { class: "ai-badge", title: "AI가 기사 제목만 보고 붙인 이름", text: "AI" });
+}
+function pickButton(r) {
+  const lb = labelOf(r.story_id);
+  return h("button", { type: "button", class: "pick", title: lb ? `${lb.name} (대표 제목: ${r.title})` : r.title,
+    "aria-pressed": String(r.story_id === state.selected), onclick: () => select(r.story_id) },
+  lb ? h("span", { class: "pick-text", text: lb.name }) : h("span", { class: "pick-text", text: r.title }),
+  lb ? aiBadge() : null);
+}
+function labelBody(lb, title) {
+  return h("div", { class: "ai-label" },
+    h("p", { class: "ai-summary", text: lb.summary }),
+    lb.angle ? h("p", { class: "ai-angle", text: `언론사별 차이: ${lb.angle}` }) : null,
+    lb.mixed ? h("p", { class: "ai-warn", text: "제목 가운데 다른 사건이 섞여 있을 수 있습니다." }) : null,
+    h("p", { class: "ai-note", text: `AI 요약 · 제목 ${num.format(lb.titles_n)}건(언론사 ${num.format(lb.outlets_n)}곳) 기준 · ` +
+      `${hm(lb.created_at)} · ${lb.model_name}` }),
+    h("p", { class: "ai-note", text: `대표 제목: ${title}` }));
+}
+
+// 지금 브리핑: AI를 한 번이라도 돌린 DB에서만 보인다.
+function renderBrief() {
+  const ai = state.data.ai;
+  const card = $("brief-card");
+  if (!ai || !ai.seen) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  const b = ai.briefing;
+  const excluded = ai.excluded_outlets.length ? `, ${ai.excluded_outlets.join("·")} 제외` : "";
+  if (!b) {
+    $("brief-sub").textContent = `기사 제목만 보고 씁니다${excluded}`;
+    $("brief").replaceChildren(h("p", { class: "empty", text: "최근 1시간 안에 만든 브리핑이 없습니다." }));
+    return;
+  }
+  $("brief-sub").textContent = `${b.model_name}가 이슈 ${num.format(b.story_ids.length)}개의 요약을 모아 정리 · ` +
+    `${hm(b.created_at)} · 기사 제목만 사용${excluded}`;
+  $("brief").replaceChildren(h("ul", { class: "brief-lines" }, b.lines.map((line) => h("li", { text: line }))));
 }
 function refLabel(left, text) {
   const el = h("span", { text });
@@ -439,8 +488,10 @@ function renderStory() {
   const counted = arts.filter((a) => a.datable && !a.photo);
   const outlets = new Set(counted.map((a) => a.outlet));
   const firstT = counted.length ? Math.min(...counted.map((a) => a.t)) : null;
+  const lb = st.label;
   const head = h("div", { class: "story-head" },
-    h("h3", { text: st.title }),
+    h("h3", {}, lb ? lb.name : st.title, lb ? aiBadge() : null),
+    lb ? labelBody(lb, st.title) : null,
     h("p", { text: `언론사 ${outlets.size}곳 · 기사 ${arts.length}건 · 첫 기사 ${full(firstT)}` +
       (st.first_flagged_at ? ` · 이슈 판정 ${hm(st.first_flagged_at)}` : "") }));
   const legend = h("div", { class: "legend" },
@@ -562,9 +613,10 @@ function renderTimeline() {
   grid.style.columnGap = `${gap}px`;
   const laneH = 28;
   for (const st of tl.stories) {
+    const lb = labelOf(st.story_id);
     const name = h("button", { type: "button", class: `lane-name${st.story_id === state.selected ? " selected" : ""}`,
-      text: st.title, title: st.title, "aria-pressed": String(st.story_id === state.selected),
-      onclick: () => select(st.story_id) });
+      text: lb ? lb.name : st.title, title: lb ? `${lb.name} (대표 제목: ${st.title})` : st.title,
+      "aria-pressed": String(st.story_id === state.selected), onclick: () => select(st.story_id) });
     const svg = s("svg", { width: trackW, height: laneH, viewBox: `0 0 ${trackW} ${laneH}`, role: "img",
       "aria-label": `${st.title}: 첫 판정 ${hm(st.first_flagged_at)}, 이슈 ${dur(st.issue_s)}` });
     const y = laneH / 2;

@@ -12,6 +12,7 @@ import sqlite3
 import statistics
 from typing import Any
 
+from .summaries import MODEL_NAMES, blocked_outlets, labels_at
 from .trends import ARTICLE_TIME_SQL as T
 from .trends import KNOWN_SQL, PHOTO_SQL, TRUSTED_SQL, TrendBoard, TrendParams, compute_trends
 
@@ -20,6 +21,8 @@ HOUR = 3600
 SNAPSHOT_GAP_S = 15 * 60
 # 마지막 수집이 이보다 오래되면 수집기가 멈춘 것으로 본다 (가장 긴 수집 주기 5분의 두 배)
 COLLECTING_WITHIN_S = 600
+# 이보다 오래된 AI 브리핑은 지금의 브리핑으로 보여 주지 않는다
+BRIEF_FRESH_S = 3600
 
 
 def overview(conn: sqlite3.Connection, at: int, params: TrendParams = TrendParams(), hours: int = 6,
@@ -29,6 +32,9 @@ def overview(conn: sqlite3.Connection, at: int, params: TrendParams = TrendParam
     board = compute_trends(conn, at, params)
     feeds = feed_status(conn, at)
     titles = display_titles(conn, [t.story_id for t in board.trends[:limit * 2]], at)
+    rows = board_rows(board, params, limit, titles)
+    timeline = issue_timeline(conn, since, at)
+    shown = [r["story_id"] for r in rows["rows"]] + [s["story_id"] for s in timeline["stories"]]
     return {
         "at": at,
         "since": since,
@@ -37,11 +43,34 @@ def overview(conn: sqlite3.Connection, at: int, params: TrendParams = TrendParam
         "params": {"window_s": params.window_s, "share": params.share, "min_outlets": params.min_outlets,
                    "half_life_s": params.half_life_s},
         "summary": summary(conn, at, board, feeds, titles),
-        "board": board_rows(board, params, limit, titles),
-        "timeline": issue_timeline(conn, since, at),
+        "board": rows,
+        "timeline": timeline,
         "activity": outlet_activity(conn, since, at),
         "feeds": feeds,
+        "ai": ai_overview(conn, at, shown),
     }
+
+
+def ai_overview(conn: sqlite3.Connection, at: int, story_ids: list[int]) -> dict[str, Any]:
+    """at까지 저장된 AI 이름·요약과 가장 최근 브리핑. AI를 한 번도 돌리지 않았으면 seen이 거짓이다."""
+    seen = conn.execute("SELECT 1 FROM story_labels WHERE created_at <= ? LIMIT 1", (at,)).fetchone() is not None
+    labels = {sid: label_dict(r) for sid, r in labels_at(conn, story_ids, at).items()}
+    b = conn.execute(
+        """SELECT * FROM briefings WHERE status = 'ok' AND created_at <= ? AND created_at > ?
+           ORDER BY created_at DESC, id DESC LIMIT 1""",
+        (at, at - BRIEF_FRESH_S),
+    ).fetchone()
+    briefing = None if b is None else {
+        "created_at": b["created_at"], "lines": json.loads(b["lines"]), "story_ids": json.loads(b["story_ids"]),
+        "model": b["model"], "model_name": MODEL_NAMES.get(b["model"], b["model"]),
+    }
+    return {"seen": seen, "labels": labels, "briefing": briefing, "excluded_outlets": sorted(blocked_outlets(conn))}
+
+
+def label_dict(r: sqlite3.Row) -> dict[str, Any]:
+    return {"name": r["name"], "summary": r["summary"], "angle": r["angle"] or "", "mixed": bool(r["mixed"]),
+            "created_at": r["created_at"], "basis_at": r["basis_at"], "titles_n": r["titles_n"],
+            "outlets_n": r["outlets_n"], "model": r["model"], "model_name": MODEL_NAMES.get(r["model"], r["model"])}
 
 
 def bounds(conn: sqlite3.Connection) -> dict[str, int | None]:
@@ -108,6 +137,7 @@ def summary(conn: sqlite3.Connection, at: int, board: TrendBoard, feeds: list[di
     return {
         "issues": len(issues),
         "top_issue": (titles or {}).get(issues[0].story_id, issues[0].title) if issues else None,
+        "top_issue_id": issues[0].story_id if issues else None,
         "active_outlets": board.active_outlets,
         "issue_min": board.issue_min,
         "new_articles_1h": new_1h,
@@ -312,8 +342,9 @@ def story_flow(conn: sqlite3.Connection, story_id: int, at: int) -> dict[str, An
     )]
     flagged = next((p["at"] for p in snapshots if p["is_issue"]), None)
     title = display_titles(conn, [story_id], at).get(story_id, s["title"])
-    return {"story_id": s["id"], "title": title, "at": at, "articles": articles, "outlets": outlets,
-            "first_flagged_at": flagged, "snapshots": snapshots}
+    label = labels_at(conn, [story_id], at).get(story_id)
+    return {"story_id": s["id"], "title": title, "label": None if label is None else label_dict(label), "at": at,
+            "articles": articles, "outlets": outlets, "first_flagged_at": flagged, "snapshots": snapshots}
 
 
 def _lags(conn: sqlite3.Connection, since: int, until: int, feed_id: str | None = None) -> list[int]:

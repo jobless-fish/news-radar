@@ -160,8 +160,9 @@ def test_migrates_v1_database(tmp_path):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
     assert conn.execute("SELECT COUNT(*) FROM trend_snapshots").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM story_labels").fetchone()[0] == 0
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(articles)")}
     assert {"story_id", "story_sim"} <= cols
     assert "excluded" in {r["name"] for r in conn.execute("PRAGMA table_info(fetch_log)")}

@@ -11,6 +11,12 @@ min_interval_s = 120     # 아무리 빨라도 2분에 한 번
 max_interval_s = 300     # 아무리 느려도 5분에 한 번 (신선도 상한)
 retain_days = 7          # 원본 기사 보관 기간
 log_retain_days = 30     # 수집 로그 보관 기간
+# AI 이슈 요약 (5단계). pip install -e ".[ai]" 뒤, ant auth login 또는 ANTHROPIC_API_KEY로 자격 증명을 준비한다.
+# ai_allowed = false인 언론사의 제목은 보내지 않는다. run --ai로도 켤 수 있다.
+ai_enabled = false
+ai_model = "claude-haiku-5-5"
+ai_effort = "low"        # low | medium | high | xhigh | max
+ai_daily_limit = 300     # 하루(KST) API 호출 상한. 이름·요약과 브리핑을 합쳐 센다
 
 # ---------------------------------------------------------------- 기본 13곳
 

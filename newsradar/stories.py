@@ -281,6 +281,8 @@ def _cluster_locked(conn: sqlite3.Connection, now: int, params: StoryParams, idf
             (story.id, keep_id),
         )
         conn.execute("UPDATE trend_snapshots SET story_id = ? WHERE story_id = ?", (keep_id, story.id))
+        # AI 요약도 옮긴다. 남는 묶음의 제목이 늘었으니 run이 필요하면 다시 요약한다
+        conn.execute("UPDATE story_labels SET story_id = ? WHERE story_id = ?", (keep_id, story.id))
         conn.execute("DELETE FROM stories WHERE id = ?", (story.id,))
     conn.executemany(
         "UPDATE articles SET story_id = ?, story_sim = ? WHERE id = ?",
@@ -326,10 +328,12 @@ def _merge_touched(active: list[_Story], index_story, candidates, params: StoryP
 
 def rebuild(conn: sqlite3.Connection, now: int, params: StoryParams = StoryParams()) -> ClusterResult:
     """묶음을 모두 지우고 처음부터 다시 묶는다. 기준값을 바꾼 뒤에 쓴다.
-    묶음 번호가 처음부터 다시 매겨지므로 옛 묶음 번호로 남긴 이슈 판정 기록도 지운다."""
+    묶음 번호가 처음부터 다시 매겨지므로 옛 묶음 번호로 남긴 이슈 판정 기록과 AI 요약도 지운다."""
     with conn:
         conn.execute("UPDATE articles SET story_id = NULL, story_sim = NULL")
         conn.execute("DELETE FROM trend_snapshots")
+        conn.execute("DELETE FROM story_labels")
+        conn.execute("DELETE FROM briefings")
         conn.execute("DELETE FROM stories")
     return cluster_pending(conn, now, params)
 
@@ -341,6 +345,7 @@ def refresh_after_prune(conn: sqlite3.Connection) -> int:
         "DELETE FROM stories WHERE NOT EXISTS (SELECT 1 FROM articles a WHERE a.story_id = stories.id)"
     ).rowcount
     conn.execute("DELETE FROM trend_snapshots WHERE story_id NOT IN (SELECT id FROM stories)")
+    conn.execute("DELETE FROM story_labels WHERE story_id NOT IN (SELECT id FROM stories)")
     conn.execute(
         """UPDATE stories SET
                article_count = (SELECT COUNT(*) FROM articles a WHERE a.story_id = stories.id),
