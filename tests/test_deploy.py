@@ -37,7 +37,9 @@ def test_setup_fills_templates_and_adds_one_import(tmp_path):
     assert "https://news.viewops-team.duckdns.org" in r.stdout and "AI 요약: 꺼짐" in r.stdout
     snippet = (tmp_path / "news-radar.caddy").read_text()
     assert "news.viewops-team.duckdns.org {" in snippet and f"root * {tmp_path}/var/www/site" in snippet
-    assert "frame-ancestors 'none'" in snippet and "hide .*" in snippet
+    assert "hide .*" in snippet
+    # iframe은 포트폴리오 한 곳만: 와일드카드나 다른 출처가 끼면 안 된다
+    assert re.findall(r"frame-ancestors ([^;\"]+)", snippet) == ["https://jobless-fish.github.io"]
     for name in UNITS:
         text = (tmp_path / "units" / name).read_text()
         assert not re.search(r"@[A-Z]+@", text), name  # 채우지 않은 자리가 없다

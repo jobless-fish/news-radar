@@ -1,5 +1,6 @@
 # deploy/server-setup.sh가 @...@를 채워 /etc/caddy/news-radar.caddy에 두고, Caddyfile 맨 끝에 import 한 줄을 붙인다.
 # 정적 파일만 내려 준다(파이썬 프로그램은 밖에 열지 않는다). 파일은 1분마다 새로 만들어진다.
+# 다른 사이트의 iframe에는 들어가지 않는다. 포트폴리오(jobless-fish.github.io)의 미리보기 창만 예외다.
 @DOMAIN@ {
 	encode gzip
 	root * @VAR@/www/site
@@ -7,7 +8,7 @@
 		hide .*
 	}
 	header {
-		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://jobless-fish.github.io"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		Cache-Control no-cache
