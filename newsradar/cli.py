@@ -117,7 +117,7 @@ def _describe_issue(t: Trend) -> str:
 
 def run_once(conn, config: Config, collector: Collector, labeler: Labeler | None, clock=time.time) -> int:
     """run 루프를 한 바퀴만 돈다: 보존 정리, 모든 피드 수집, 묶기, 판정 기록, AI 요약.
-    GitHub Actions처럼 정해진 간격으로 불려 DB를 이어 쓰는 곳에서 쓴다. 모든 피드가 실패하면 1."""
+    cron처럼 정해진 간격으로 불려 DB를 이어 쓰는 곳에서 쓴다. 모든 피드가 실패하면 1."""
     p = prune(conn, config.settings, int(clock()))
     if p.rolled_days or p.articles_deleted or p.logs_deleted:
         log.info("보존 정리: 집계 %s, 기사 %d건·로그 %d건 삭제",
@@ -410,7 +410,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--port", type=int, default=8080)
     p.set_defaults(func=cmd_serve)
 
-    p = sub.add_parser("site", help="공개용 정적 사이트 만들기 (GitHub Pages 데모)")
+    p = sub.add_parser("site", help="공개용 정적 사이트 만들기 (상시 서버의 화면 파일)")
     p.add_argument("--out", default="_site", help="만들 폴더 (있으면 지우고 새로 만듦)")
     p.add_argument("--at", help='기준 시각, KST "YYYY-MM-DD HH:MM" (빼면 지금)')
     p.add_argument("--cadence", type=int, default=15, help="run --once를 부르는 간격(분), --live면 화면 파일을 다시 만드는 간격. 화면 안내와 끊김 판단에 씀")

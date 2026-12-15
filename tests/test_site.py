@@ -1,4 +1,4 @@
-"""GitHub Pages 데모: run --once 한 바퀴, 공개용 제목 가리기, 정적 사이트 내보내기, 상시 서버용 바꿔 끼우기."""
+"""정적 사이트: run --once 한 바퀴, 공개용 제목 가리기, 정적 사이트 내보내기, 상시 서버용 바꿔 끼우기."""
 
 import json
 
@@ -59,7 +59,7 @@ def test_run_once_then_export(make_rig, tmp_path):
     html = (out / "index.html").read_text(encoding="utf-8")
     assert '<meta name="newsradar-static" content="900">' in html
     assert "Content-Security-Policy" in html and 'src="app.js"' in html
-    assert (out / "app.js").exists() and (out / "style.css").exists() and (out / ".nojekyll").exists()
+    assert (out / "app.js").exists() and (out / "style.css").exists()
     for name in ("andi.js", "andi.glb", "andi-light.webp", "andi-dark.webp", "CREDITS.txt"):
         assert (out / "andi" / name).stat().st_size > 0
     ov = json.loads((out / "data" / "overview-6.json").read_text(encoding="utf-8"))

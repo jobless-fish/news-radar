@@ -322,7 +322,7 @@ def test_server_serves_page_with_strict_headers(server):
     assert status == 200 and headers["Content-Type"].startswith("text/html")
     assert "script-src 'self'" in headers["Content-Security-Policy"]
     assert headers["X-Content-Type-Options"] == "nosniff"
-    assert b'src="app.js"' in body  # 상대 경로: GitHub Pages의 하위 경로에서도 열린다
+    assert b'src="app.js"' in body  # 상대 경로: 하위 경로에서도 열린다
     for path, ctype in (("/app.js", "text/javascript"), ("/style.css", "text/css")):
         status, headers, _ = get(server + path)
         assert status == 200 and headers["Content-Type"].startswith(ctype)

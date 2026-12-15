@@ -1,7 +1,7 @@
-"""공개용 정적 사이트 만들기 (GitHub Pages 데모, 또는 상시 서버에서 웹 서버가 내려 줄 파일).
+"""공개용 정적 사이트 만들기 (상시 서버에서 웹 서버가 내려 줄 파일).
 
-GitHub Pages는 파일만 내려 주므로 API 서버(web.py)를 둘 수 없다. 대신 정해진 간격으로
-수집·판정·AI 요약을 한 번 돌린 뒤(run --once), 그 시각의 화면 데이터를 JSON 파일로 굳혀 내보낸다.
+공개 화면에는 API 서버(web.py)를 열지 않는다. 대신 그 시각의 화면 데이터를 JSON 파일로 굳혀 내보낸다.
+수집은 상시 서버의 run이 계속 하거나, 정해진 간격으로 run --once를 부른 뒤 내보낸다.
 화면(app.js)은 이 파일이 있으면 정적 모드로 동작한다.
 
 - AI 키는 페이지에 들어가지 않는다. 요약은 내보내기 전에 DB에 저장된 것만 싣는다.
@@ -81,7 +81,6 @@ def export_site(conn: sqlite3.Connection, out: Path, at: int, params: TrendParam
     for name in ("app.js", "style.css"):
         shutil.copyfile(STATIC_DIR / name, out / name)
     shutil.copytree(STATIC_DIR / "andi", out / "andi")  # 앤디 3D(three.js 묶음, 모델, 대체 그림, 저작자 표시)
-    (out / ".nojekyll").write_text("")  # 밑줄로 시작하는 파일도 그대로 내보내게
     return {**meta, "bytes": size}
 
 

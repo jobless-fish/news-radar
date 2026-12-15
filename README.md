@@ -650,45 +650,25 @@ python tools/label_eval.py report data/label_eval.json data/label_haiku.jsonl da
 - 연합뉴스·한겨레를 빼고 보내므로, 그 두 곳만 다룬 내용은 요약에 들어가지 않습니다.
 - 묶음 자체가 잘못 묶였으면(2단계 한계) AI가 섞임을 표시할 수는 있어도 바로잡지는 못합니다.
 
-## GitHub Pages로 돌리기 (처음 공개 데모 방식)
+## 정적 사이트로 내보내기 (`site`)
 
-GitHub Pages는 파일만 내려 주는 정적 호스팅이라 `serve` 같은 API 서버를 둘 수 없고, 브라우저에 API 키를 둘 수도 없습니다(페이지에 넣은 키는 방문자 누구나 봅니다).
-그래서 GitHub Actions가 한 바퀴씩 돌고, 그 시각의 화면 데이터를 JSON 파일로 굳혀 배포합니다. AI 요약은 비용을 생각해 15분에 한 번만 합니다.
-처음에는 5분마다 예약 실행으로 돌렸습니다. 지금은 실시간 데모를 상시 서버(아래 "상시 서버에 얹기")로 옮기고, 같은 피드를 두 번 받지 않도록 예약 실행을 끄고 Pages 사이트도 내렸습니다.
-서버 없이 돌려 보고 싶을 때(포크 등)를 위해 워크플로와 아래 켜는 방법은 남겨 둡니다.
+공개 화면에는 파이썬 서버(`serve`)를 열지 않습니다. `news-radar site`가 그 시각의 화면 데이터를 JSON 파일로 굳혀 만든 정적 파일만 내려 줍니다.
+상시 서버에서는 `run`이 계속 수집하고, `site --swap --live`가 1분마다 이 파일들을 다시 만듭니다(아래 "상시 서버에 얹기").
+처음에는 GitHub Actions가 5분마다 `run --once`와 `site`를 돌려 GitHub Pages에 올렸습니다. 실시간 데모를 상시 서버로 옮기면서 Pages 사이트를 내리고 그 워크플로도 지웠습니다.
 
 ```
-돌릴 때마다 (.github/workflows/pages.yml, 예약 실행을 켜면 5분마다)
-  Actions 캐시에서 지난 DB 꺼내기
-  → news-radar run --once --ai --ai-every 15
-                                 모든 피드 수집 → 묶기 → 판정 기록 → (15분이 지났으면) 새 이슈·커진 이슈 AI 요약 (키는 저장소 시크릿)
-  → DB를 캐시에 다시 넣기
-  → news-radar site              overview-{3,6,12,24}.json, story/<id>.json, index.html·app.js·style.css
-  → GitHub Pages 배포
+news-radar site --out <폴더>
+  data/overview-{3,6,12,24}.json   그래프 범위마다 개요·HOT 이슈·카테고리·흐름 데이터
+  data/story/<id>.json             이슈 묶음마다 언론사별 확산
+  data/site.json                   만든 시각, 갱신·AI 주기
+  index.html·app.js·style.css·andi/   화면과 앤디(3D) 파일
 ```
 
-- **키는 페이지에 들어가지 않습니다.** `ANTHROPIC_API_KEY`는 저장소 시크릿으로 두고 Actions 작업 안에서만 씁니다. 페이지에는 이미 만들어 DB에 저장한 이름·요약·브리핑만 실립니다. 시크릿이 없으면 AI 없이 돕니다.
+- **키는 페이지에 들어가지 않습니다.** 페이지에는 이미 만들어 DB에 저장한 이름·요약·브리핑만 실립니다. 상시 서버에서 키는 `/etc/news-radar/ai.env`(root만 읽음)에만 있습니다.
 - **재배포 금지 고지가 있는 언론사(연합뉴스)의 제목은 공개 페이지에 싣지 않습니다.** 기사 목록에는 "제목은 원문에서 확인"과 원문 링크만 남기고, 묶음 제목이 그 언론사 제목이면 다른 언론사의 제목으로 바꿉니다. 언론사 이름과 기사 수는 그대로 셉니다.
-- 화면은 같은 `app.js`입니다. `site`가 넣은 `<meta name="newsradar-static">`이 있으면 API 대신 JSON 파일을 읽고, 2분마다 다시 받고, 페이지가 30분(또는 수집 간격의 세 배) 넘게 낡으면 배너로 알립니다. 헤더를 줄 수 없어 CSP는 `<meta>`로 넣습니다.
-- 파일 경로는 상대 경로라 `https://<사용자>.github.io/news-radar/` 같은 하위 경로에서도 열립니다.
-
-켜는 방법 (저장소 관리자 한 번):
-
-1. 저장소 Settings → Secrets and variables → Actions → New repository secret: 이름 `ANTHROPIC_API_KEY`, 값은 Claude Console에서 만든 API 키.
-2. Settings → Pages → Build and deployment → Source: **GitHub Actions**.
-3. Actions 탭 → `pages` → Run workflow로 첫 배포.
-4. 정해진 간격으로 돌리려면 `pages.yml`의 `on:`에 예약 실행을 넣습니다(파일 머리 주석의 `schedule` 두 줄. 정각을 피해 5분마다).
-
-공개 데모의 한계:
-
-- GitHub의 예약 실행은 5분을 정확히 지키지 않습니다. 붐비면 몇 분씩 늦거나 건너뛰어, 실제 간격은 5~15분쯤입니다. 수집 지연도 상시 `run`(2~5분)보다 깁니다.
-  정말 바로바로 보려면 상시 켜 둔 서버에서 `run`을 돌리는 것이 맞습니다(아래 "상시 서버에 얹기").
+- 화면은 같은 `app.js`입니다. `site`가 넣은 `<meta name="newsradar-static">`이 있으면 API 대신 JSON 파일을 읽고, 1분마다(`--live`가 없으면 2분마다) 다시 받고, 화면 데이터가 오래 그대로면(`--live`는 10분, 아니면 30분 또는 수집 간격의 세 배) 배너로 알립니다. 헤더를 줄 수 없는 웹 서버에서도 지켜지도록 CSP를 `<meta>`로도 넣습니다.
+- 파일 경로는 상대 경로라 `https://example.com/news/` 같은 하위 경로에서도 열립니다.
 - 지난 시각 보기는 없습니다(시각마다 파일을 만들어야 해서). `serve`에서 씁니다.
-- DB는 Actions 캐시에 둡니다. 캐시가 지워지면(7일 넘게 안 쓰였거나 저장소 캐시 한도를 넘으면) 빈 DB에서 다시 쌓습니다.
-- 수집 상태 표의 "주기"는 수집기가 계산한 주기이고, 실제로는 Actions가 돌 때마다(5분 안팎) 받습니다.
-- 언론사 서버가 GitHub Actions의 주소를 막으면 그 피드는 수집 상태에 실패로 보입니다. 막혀도 우회하지 않습니다.
-- AI 호출은 같은 규칙(하루 300번 상한 등)을 따르고, 15분에 한 차례만 엽니다. 처음 실행에서는 그때 이슈인 묶음을 한꺼번에 요약합니다.
-- GitHub Actions 사용 시간: 공개 저장소는 무료지만, 비공개 저장소로 바꾸면 5분마다 도는 작업이 무료 사용량을 빨리 씁니다.
 
 ## 상시 서버에 얹기 (예: 뷰엉이 허브 서버)
 
@@ -713,7 +693,7 @@ sudo bash /opt/news-radar/src/deploy/server-setup.sh
 
 같은 서버의 다른 서비스를 방해하지 않게 했습니다.
 
-- **파이썬 프로그램은 밖에 열지 않습니다.** 밖에서는 Caddy가 내려 주는 정적 파일만 보입니다. 공개 데모처럼 연합뉴스 제목은 가립니다.
+- **파이썬 프로그램은 밖에 열지 않습니다.** 밖에서는 Caddy가 내려 주는 정적 파일만 보입니다. 정적 사이트(위)처럼 연합뉴스 제목은 가립니다.
 - **따로 돕니다.** 로그인 없는 계정 `newsradar`로 돌고, 쓸 수 있는 곳은 `/var/lib/news-radar`뿐입니다. 파이썬 3.12는 uv로 `/opt/news-radar`에 따로 받아서, 서버 기본 파이썬과 허브 파이썬을 건드리지 않습니다.
 - **상한을 둡니다.** 수집기는 CPU 50%·메모리 300MB, 화면 만들기는 200MB에 우선순위를 낮췄습니다. 잰 값은 수집 한 바퀴(1시간 반 동안 쌓인 기사 364건)에 CPU 1.5초·메모리 60MB, 화면 만들기에 0.4초·34MB였습니다.
   DB는 5시간에 1.9MB가 쌓였으니, 7일 보관이면 70MB 안팎입니다.
@@ -721,8 +701,7 @@ sudo bash /opt/news-radar/src/deploy/server-setup.sh
 - **걷어 내기:** `sudo bash /opt/news-radar/src/deploy/server-setup.sh --remove` (DB는 남김), `--remove --purge` (모두 지움).
 
 상태 보기: `systemctl status news-radar`, `journalctl -u news-radar -f`, `cat /var/lib/news-radar/update-status`.
-서버에서 돌리기 시작하면, 같은 피드를 두 번 받지 않도록 GitHub Actions의 예약 실행은 끄는 것이 좋습니다.
-이 저장소의 실시간 데모(https://news.viewops-team.duckdns.org/)도 이렇게 뷰엉이 허브 서버에서 돌고, Actions 예약 실행은 꺼 두었습니다.
+이 저장소의 실시간 데모(https://news.viewops-team.duckdns.org/)도 이렇게 뷰엉이 허브 서버에서 돕니다.
 
 ## 데이터 모델
 
@@ -791,7 +770,7 @@ python -m pytest
 판정 기록과 합쳐질 때 옮기기, 새 이슈 알림, 되돌려 보기 도구,
 대시보드 데이터(지난 시각 다시 계산, 사진 제목 바꾸기, 피드 상태, 이슈 구간, 언론사×시간, 화제도 추이)와 웹 서버(보안 헤더, 잘못된 요청, 읽기 전용),
 카테고리(분류 이름 맞추기, `<category>`와 주소에서 고르기, 언론사 한 표 다수결, 카테고리별 집계),
-공개 데모(`run --once` 한 바퀴, 재배포 금지 언론사 제목 가리기, 정적 사이트 파일, 앤디 파일 내보내기와 제공),
+정적 사이트(`run --once` 한 바퀴, 재배포 금지 언론사 제목 가리기, 정적 사이트 파일, 앤디 파일 내보내기와 제공),
 AI 요약(보낼 제목 고르기와 제외 언론사, 자료 칸을 닫으려는 제목, 기자·앵커 말투에서도 남는 안전 규칙, 요청 모양, 응답 검사, 거절·잘림·키 오류, 다시 묻는 규칙, 하루 상한, AI 주기, 지난 구간 채우기, 평가 도구)을 확인합니다.
 AI 테스트는 가짜 클라이언트를 쓰므로 API 키도 `anthropic` 패키지도 필요 없습니다.
 

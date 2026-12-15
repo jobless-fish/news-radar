@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
 const KST_OFFSET = 9 * 3600; // 한국은 일광 절약 시간이 없어 늘 UTC+9
 const HOUR = 3600;
-// 정적 데모(GitHub Pages): news-radar site가 넣은 meta가 있으면 API 대신 미리 만든 JSON 파일을 읽는다.
+// 정적 사이트: news-radar site가 넣은 meta가 있으면 API 대신 미리 만든 JSON 파일을 읽는다.
 // 값은 수집 간격(초). 지난 시각 보기는 없다.
 const STATIC_META = document.querySelector('meta[name="newsradar-static"]');
 const STATIC = STATIC_META ? Number(STATIC_META.content) || 900 : 0;
@@ -429,7 +429,7 @@ function renderStories() {
 
 function staleAfter() {
   if (LIVE) return Math.max(5 * STATIC, 600); // 서버 타이머는 제때 돈다: 10분 넘게 그대로면 알린다
-  return Math.max(3 * STATIC, 1800); // GitHub 예약 실행은 자주 몇 분씩 늦는다
+  return Math.max(3 * STATIC, 1800); // 주기 실행(run --once)은 몇 분씩 늦을 수 있다
 }
 
 function renderBanner() {
