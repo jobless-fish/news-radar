@@ -1,0 +1,289 @@
+import itertools
+import json
+import threading
+import urllib.error
+import urllib.request
+
+import pytest
+from conftest import T0
+
+from newsradar import dashboard
+from newsradar.db import connect
+from newsradar.trends import TrendParams
+from newsradar.web import DashboardServer
+
+OUTLETS = [f"언론{i:02d}" for i in range(10)]
+NOW = T0 + 50 * 60  # 10:50 KST. 정각에서 비켜 둬 동시 공개로 잡히지 않게 한다
+_ids = itertools.count(1)
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = connect(tmp_path / "d.db")
+    with c:
+        for i, o in enumerate(OUTLETS):
+            feed(c, f"f{i}", o)
+        feed(c, "off", "꺼진일보", enabled=0)
+    yield c
+    c.close()
+
+
+def feed(conn, fid, outlet, enabled=1):
+    conn.execute(
+        """INSERT INTO feeds (id, outlet, url, category, enabled, ai_allowed, tz_policy)
+           VALUES (?, ?, ?, '전체', ?, 1, 'strict')""",
+        (fid, outlet, f"https://feeds.example.com/{fid}.xml", enabled),
+    )
+
+
+def story(conn, title):
+    return conn.execute(
+        """INSERT INTO stories (title, first_at, last_at, article_count, outlet_count, updated_at)
+           VALUES (?, 0, 0, 0, 0, 0)""",
+        (title,),
+    ).lastrowid
+
+
+def article(conn, story_id, outlet, at, seen=None, title="기사", url=None, backfill=0, flag="ok"):
+    n = next(_ids)
+    seen = at + 120 if seen is None else seen
+    feed_id = f"f{OUTLETS.index(outlet)}" if outlet in OUTLETS else "f0"
+    conn.execute(
+        """INSERT INTO articles (url_hash, url, outlet, first_feed_id, title, title_first, published_at, time_flag,
+               backfill, first_seen_at, last_seen_at, story_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (f"h{n}", url or f"https://news.example.com/{n}", outlet, feed_id, title, title, at, flag, backfill,
+         seen, seen, story_id),
+    )
+
+
+def fetch(conn, feed_id, at, outcome="new", status=200, interval=300, error=None):
+    conn.execute(
+        """INSERT INTO fetch_log (feed_id, fetched_at, http_status, outcome, interval_s, error)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (feed_id, at, status, outcome, interval, error),
+    )
+
+
+def snapshot(conn, at, story_id, is_issue, sources=4):
+    conn.execute(
+        """INSERT INTO trend_snapshots (at, story_id, rank, heat, outlets, sources, new_outlets, articles, is_issue,
+               active_outlets, issue_min) VALUES (?, ?, 1, 1.0, ?, ?, 0, ?, ?, 10, 3)""",
+        (at, story_id, sources, sources, sources, int(is_issue)),
+    )
+
+
+def busy_hour(conn):
+    """언론사 10곳이 활동하고, 그중 4곳이 '이슈'를, 2곳이 '작은 묶음'을 다룬 10:50."""
+    for o in OUTLETS:
+        article(conn, story(conn, f"단신 {o}"), o, NOW - 2400)
+    issue = story(conn, "이슈")
+    for i, o in enumerate(OUTLETS[:4]):
+        article(conn, issue, o, NOW - 1500 + i * 120, title=f"이슈 기사 {i}")
+    small = story(conn, "작은 묶음")
+    for o in OUTLETS[4:6]:
+        article(conn, small, o, NOW - 1000)
+    return issue, small
+
+
+def test_overview_board_and_summary(conn):
+    with conn:
+        issue, small = busy_hour(conn)
+        for i in range(10):
+            fetch(conn, f"f{i}", NOW - 60)
+    data = dashboard.overview(conn, NOW, TrendParams(), hours=3)
+    json.dumps(data)  # 그대로 JSON으로 보낼 수 있어야 한다
+
+    rows = data["board"]["rows"]
+    assert [r["story_id"] for r in rows] == [issue, small]  # 한 곳만 다룬 단신은 순위표에 없다
+    assert rows[0]["is_issue"] and not rows[1]["is_issue"]
+    assert rows[0]["outlet_names"] == OUTLETS[:4]
+    assert data["board"]["issue_min"] == 3
+    m = data["summary"]
+    assert (m["issues"], m["top_issue"], m["active_outlets"]) == (1, "이슈", 10)
+    assert m["new_articles_1h"] == 16
+    assert m["lag_p50_s"] == 120
+    assert (m["feeds_ok"], m["feeds_enabled"], m["collecting"]) == (10, 10, True)
+    assert data["since"] == NOW - 3 * 3600
+
+
+def test_replay_uses_only_what_was_known(conn):
+    with conn:
+        issue, _ = busy_hour(conn)
+        late = story(conn, "나중 묶음")
+        for o in OUTLETS[:3]:
+            article(conn, late, o, NOW + 600)
+    earlier = dashboard.overview(conn, NOW, TrendParams())
+    assert late not in [r["story_id"] for r in earlier["board"]["rows"]]
+    assert dashboard.story_flow(conn, late, NOW) is None
+    flow = dashboard.story_flow(conn, issue, NOW - 1300)  # 그때는 첫 기사만 알았다
+    assert [a["outlet"] for a in flow["articles"]] == OUTLETS[:1]
+
+
+def test_photo_title_is_replaced_for_display(conn):
+    with conn:
+        busy_hour(conn)
+        s = story(conn, "[포토] 제작보고회 현장")
+        article(conn, s, OUTLETS[0], NOW - 900, title="[포토] 제작보고회 현장")
+        article(conn, s, OUTLETS[1], NOW - 800, title="새 드라마 제작보고회 열려")
+        article(conn, s, OUTLETS[2], NOW - 700, title="제작보고회에서 밝힌 소감")
+    board = dashboard.overview(conn, NOW, TrendParams())["board"]
+    row = next(r for r in board["rows"] if r["story_id"] == s)
+    assert row["title"] == "새 드라마 제작보고회 열려"
+    assert dashboard.story_flow(conn, s, NOW)["title"] == "새 드라마 제작보고회 열려"
+    # 일반 기사를 보기 전이면 원래 제목을 쓴다
+    assert dashboard.display_titles(conn, [s], NOW - 850) == {s: "[포토] 제작보고회 현장"}
+
+
+def test_story_flow_marks_uncounted_and_drops_unsafe_links(conn):
+    with conn:
+        s = story(conn, "묶음")
+        article(conn, s, OUTLETS[0], NOW - 900, url="javascript:alert(1)")
+        article(conn, s, OUTLETS[1], NOW - 800, title="[사진] 현장")
+        article(conn, s, OUTLETS[2], NOW - 3000, seen=NOW - 700, backfill=1, flag="missing")
+    flow = dashboard.story_flow(conn, s, NOW)
+    by_outlet = {a["outlet"]: a for a in flow["articles"]}
+    assert by_outlet[OUTLETS[0]]["url"] is None
+    assert by_outlet[OUTLETS[1]]["photo"] and by_outlet[OUTLETS[1]]["url"].startswith("https://")
+    assert not by_outlet[OUTLETS[2]]["datable"]
+    assert flow["outlets"][0] == OUTLETS[0]  # 센 기사를 낸 언론사가 먼저
+
+
+def test_feed_states(conn):
+    with conn:
+        fetch(conn, "f0", NOW - 60)                                   # 정상
+        fetch(conn, "f1", NOW - 3000)
+        for k in range(3):
+            fetch(conn, "f1", NOW - 900 + k * 300, outcome="error", status=503, error="HTTP 503")
+        fetch(conn, "f2", NOW - 600)
+        fetch(conn, "f2", NOW - 120, outcome="error", status=None, error="timeout")
+        fetch(conn, "f3", NOW - 1800)                                 # 30분째 소식 없음
+        fetch(conn, "f4", NOW - 120, outcome="not_modified", status=304)
+        fetch(conn, "f4", NOW - 60, outcome="unchanged")
+    states = {f["id"]: f for f in dashboard.feed_status(conn, NOW)}
+    assert states["f0"]["state"] == "ok"
+    assert (states["f1"]["state"], states["f1"]["consecutive_failures"]) == ("critical", 3)
+    assert states["f1"]["last_error"] == "HTTP 503"
+    assert (states["f2"]["state"], states["f2"]["last_error"]) == ("warning", "timeout")
+    assert states["f3"]["state"] == "stale"
+    assert states["f4"]["state"] == "ok" and states["f4"]["quiet_share"] == 1.0
+    assert states["f5"]["state"] == "none"
+    assert states["off"]["state"] == "off"
+    # 지난 시각으로 보면 그때까지의 기록만 본다: f1은 첫 실패 직후라 재시도 중이었다
+    past = {f["id"]: f for f in dashboard.feed_status(conn, NOW - 850)}
+    assert (past["f1"]["state"], past["f1"]["consecutive_failures"]) == ("warning", 1)
+
+
+def test_issue_timeline_segments(conn):
+    with conn:
+        early = story(conn, "기록 전부터 이슈")
+        mid = story(conn, "중간에 뜬 이슈")
+        live = story(conn, "지금 이슈")
+        article(conn, early, OUTLETS[0], T0 - 7200)
+        article(conn, mid, OUTLETS[1], T0 + 100)
+        article(conn, mid, OUTLETS[2], T0 + 400, title="[포토] 먼저 나온 사진")  # 첫 기사 시각에서 뺀다
+        article(conn, live, OUTLETS[3], T0 + 1000)
+        times = [T0 + k * 300 for k in range(9)]  # 10:00 ~ 10:40, 5분마다
+        times += [T0 + 3600, T0 + 3900]           # 20분 끊겼다가 11:00, 11:05
+        for t in times:
+            snapshot(conn, t, early, is_issue=t <= T0 + 300)
+            snapshot(conn, t, mid, is_issue=T0 + 600 <= t <= T0 + 1200, sources=5)
+            snapshot(conn, t, live, is_issue=t >= T0 + 3600)
+    tl = dashboard.issue_timeline(conn, T0 - 600, T0 + 4000)
+    assert tl["recorded"] == [[T0, T0 + 2400], [T0 + 3600, T0 + 3900]]
+    by_id = {s["story_id"]: s for s in tl["stories"]}
+    assert by_id[early]["before_record"] and by_id[early]["lag_s"] is None
+    assert by_id[early]["segments"] == [{"start": T0, "end": T0 + 600, "ongoing": False}]
+    assert by_id[mid]["first_at"] == T0 + 100
+    assert by_id[mid]["lag_s"] == 500
+    assert by_id[mid]["segments"] == [{"start": T0 + 600, "end": T0 + 1500, "ongoing": False}]
+    assert by_id[mid]["issue_s"] == 900 and by_id[mid]["peak_sources"] == 5
+    assert by_id[live]["segments"] == [{"start": T0 + 3600, "end": T0 + 3900, "ongoing": True}]
+    assert [s["story_id"] for s in tl["stories"]] == [early, mid, live]
+
+
+def test_outlet_activity_counts_by_hour(conn):
+    with conn:
+        s = story(conn, "묶음")
+        article(conn, s, OUTLETS[0], T0 - 1800)         # 09:30
+        article(conn, s, OUTLETS[0], T0 + 60)           # 10:01
+        article(conn, s, OUTLETS[0], T0 + 120, seen=T0 + 720)
+        article(conn, s, "새언론", T0 + 300)             # 피드 목록에 없는 언론사도 뒤에 붙는다
+    act = dashboard.outlet_activity(conn, T0 - 3600, T0 + 1800)
+    assert act["buckets"] == [T0 - 3600, T0]
+    row = act["rows"][0]
+    assert (row["outlet"], row["counts"], row["total"]) == (OUTLETS[0], [1, 2], 3)
+    assert (row["lag_p50_s"], row["lag_p90_s"]) == (120, 504)  # 120, 120, 600 사이 선형 보간
+    assert act["rows"][-1]["outlet"] == "새언론"
+    assert "꺼진일보" not in [r["outlet"] for r in act["rows"]]
+
+
+# ---------- 웹 서버 ----------
+
+@pytest.fixture
+def server(conn, tmp_path):
+    with conn:
+        busy_hour(conn)
+    srv = DashboardServer(("127.0.0.1", 0), tmp_path / "d.db", clock=lambda: NOW)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+
+
+def get(url):
+    try:
+        with urllib.request.urlopen(url, timeout=5) as res:
+            return res.status, res.headers, res.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
+
+
+def test_server_serves_page_with_strict_headers(server):
+    status, headers, body = get(server + "/")
+    assert status == 200 and headers["Content-Type"].startswith("text/html")
+    assert "script-src 'self'" in headers["Content-Security-Policy"]
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert b"/app.js" in body
+    for path, ctype in (("/app.js", "text/javascript"), ("/style.css", "text/css")):
+        status, headers, _ = get(server + path)
+        assert status == 200 and headers["Content-Type"].startswith(ctype)
+
+
+def test_server_api(server):
+    status, headers, body = get(server + "/api/overview?hours=3")
+    assert status == 200 and headers["Cache-Control"] == "no-store"
+    data = json.loads(body)
+    assert data["at"] == NOW and data["hours"] == 3
+    assert data["summary"]["issues"] == 1
+
+    # 앞으로의 시각은 지금으로 본다
+    assert json.loads(get(server + f"/api/overview?at={NOW + 9999}")[2])["at"] == NOW
+    sid = data["board"]["rows"][0]["story_id"]
+    status, _, body = get(server + f"/api/story/{sid}?at={NOW}")
+    assert status == 200 and json.loads(body)["story_id"] == sid
+
+
+@pytest.mark.parametrize("path, code", [
+    ("/api/overview?hours=5", 400),
+    ("/api/overview?at=abc", 400),
+    ("/api/overview?at=%C2%B2", 400),  # 유니코드 숫자
+    ("/api/story/999999", 404),
+    ("/api/story/abc", 404),
+    ("/etc/passwd", 404),
+    ("/static/../web.py", 404),
+])
+def test_server_rejects_bad_requests(server, path, code):
+    status, headers, body = get(server + path)
+    assert status == code
+    assert headers["Content-Type"].startswith("application/json")
+    assert "error" in json.loads(body)
+
+
+def test_server_is_read_only(server, tmp_path):
+    get(server + "/api/overview")
+    c = connect(tmp_path / "d.db")
+    try:
+        assert c.execute("SELECT COUNT(*) FROM trend_snapshots").fetchone()[0] == 0  # 판정을 저장하지 않는다
+    finally:
+        c.close()

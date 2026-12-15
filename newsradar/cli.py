@@ -1,4 +1,4 @@
-"""명령줄: news-radar collect | run | status | recent | prune | cluster | stories | story | trends | issues"""
+"""명령줄: news-radar collect | run | status | recent | prune | cluster | stories | story | trends | issues | serve"""
 
 from __future__ import annotations
 
@@ -217,6 +217,15 @@ def cmd_issues(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    from .web import serve
+
+    config, conn = _open(args)  # 스키마를 최신으로 맞춘 뒤 닫고, 서버는 읽기 전용으로 연다
+    conn.close()
+    serve(config.settings.db_path, args.host, args.port, _trend_params(config))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="news-radar", description="국내 언론사 RSS 수집기")
     parser.add_argument("--config", default="feeds.toml", help="설정 파일 (기본 feeds.toml)")
@@ -268,6 +277,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("issues", help="이슈 이력 (run이 남긴 판정 기록)")
     p.add_argument("--hours", type=int, default=24)
     p.set_defaults(func=cmd_issues)
+
+    p = sub.add_parser("serve", help="대시보드 웹 서버 (읽기 전용, run과 함께 돌려도 됨)")
+    p.add_argument("--host", default="127.0.0.1", help="기본 127.0.0.1 (밖에서 보려면 0.0.0.0)")
+    p.add_argument("--port", type=int, default=8080)
+    p.set_defaults(func=cmd_serve)
     return parser
 
 

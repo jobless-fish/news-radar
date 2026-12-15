@@ -42,10 +42,11 @@ from .timeparse import TRUSTED_TIME_FLAGS
 SIMULTANEOUS_SLOT_S = 1800  # 정각과 30분 정각
 SIMULTANEOUS_WITHIN_S = 180  # 그 뒤 3분 안
 
-# 기사 시각으로 쓸 값과, 시각을 알 수 없는 첫 수집 기사를 빼는 조건
-_T = "MIN(a.published_at, a.first_seen_at)"
-_TRUSTED = ",".join(f"'{f}'" for f in sorted(TRUSTED_TIME_FLAGS))
-_USABLE = f"a.first_seen_at <= :now AND NOT (a.backfill = 1 AND a.time_flag NOT IN ({_TRUSTED}))"
+# 기사 시각으로 쓸 값과, :now에 알던 기사 가운데 시각을 알 수 없는 첫 수집 기사를 빼는 조건 (articles 별칭 a)
+ARTICLE_TIME_SQL = "MIN(a.published_at, a.first_seen_at)"
+TRUSTED_SQL = ",".join(f"'{f}'" for f in sorted(TRUSTED_TIME_FLAGS))
+KNOWN_SQL = f"a.first_seen_at <= :now AND NOT (a.backfill = 1 AND a.time_flag NOT IN ({TRUSTED_SQL}))"
+_T, _USABLE = ARTICLE_TIME_SQL, KNOWN_SQL
 # 사진 기사 (articles 별칭 a). SQLite LIKE에서 [는 보통 글자다
 PHOTO_SQL = "(a.title LIKE '[포토%' OR a.title LIKE '[사진%' OR a.title LIKE '[화보%')"
 
@@ -96,7 +97,8 @@ def issue_threshold(active_outlets: int, params: TrendParams) -> int:
 
 def compute_trends(conn: sqlite3.Connection, now: int, params: TrendParams = TrendParams()) -> TrendBoard:
     """now 시점에 알고 있던 기사(처음 본 시각 <= now)만으로 화제도와 이슈를 계산한다.
-    지난 시점을 넣으면 그때 대시보드에 보였을 결과를 다시 볼 수 있다."""
+    지난 시점을 넣으면 그때 알던 기사만으로 다시 계산한다. 다만 묶음 배정은 지금 상태라
+    나중에 합쳐진 묶음은 합쳐진 채로 센다. 사후 확신 없이 보려면 tools/trend_backtest.py를 쓴다."""
     args = {"now": now, "since": now - params.window_s, "lookback": now - params.lookback_s,
             "photos": params.count_photos}
     counted = _USABLE if params.count_photos else f"{_USABLE} AND NOT {PHOTO_SQL}"

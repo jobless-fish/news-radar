@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>news-radar · 지금 뜨는 이슈</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="viz-root">
+  <header class="top">
+    <div class="brand">
+      <h1>news-radar</h1>
+      <p class="tagline">국내 언론사 RSS로 본 지금 뜨는 이슈</p>
+    </div>
+    <div class="top-right">
+      <p class="asof"><span id="asof">불러오는 중</span> <span id="mode" class="mode"></span></p>
+      <button type="button" id="theme" class="ghost" aria-label="화면 색 바꾸기">자동</button>
+    </div>
+  </header>
+
+  <p id="banner" class="banner" role="status" hidden></p>
+
+  <section class="filters" aria-label="보기 설정">
+    <div class="filter">
+      <span class="filter-label" id="at-label">기준 시각</span>
+      <button type="button" id="now" class="seg" aria-pressed="true">지금</button>
+      <input type="range" id="at" aria-labelledby="at-label" step="300">
+      <output id="at-out" for="at"></output>
+    </div>
+    <div class="filter" role="group" aria-label="범위">
+      <span class="filter-label">범위</span>
+      <button type="button" class="seg" data-hours="3" aria-pressed="false">3시간</button>
+      <button type="button" class="seg" data-hours="6" aria-pressed="true">6시간</button>
+      <button type="button" class="seg" data-hours="12" aria-pressed="false">12시간</button>
+      <button type="button" class="seg" data-hours="24" aria-pressed="false">24시간</button>
+    </div>
+    <p id="replay-note" class="note" hidden>지난 시각 보기: 그때 수집한 기사만으로 다시 계산합니다. 묶음은 지금 상태라 나중에 합쳐진 묶음은 합쳐진 채로 보입니다.</p>
+  </section>
+
+  <main id="main">
+    <section class="kpis" id="kpis" aria-label="요약"></section>
+
+    <div class="row">
+      <section class="card" aria-labelledby="board-title">
+        <div class="card-head">
+          <h2 id="board-title">지금 뜨는 묶음</h2>
+          <p class="sub" id="board-sub"></p>
+        </div>
+        <div id="board"></div>
+      </section>
+
+      <section class="card" aria-labelledby="story-title">
+        <div class="card-head">
+          <h2 id="story-title">언론사별 확산</h2>
+          <p class="sub">선택한 묶음을 어느 언론사가 언제 다뤘는지, 수집기가 언제 봤는지</p>
+        </div>
+        <div id="story"></div>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="timeline-title">
+      <div class="card-head">
+        <h2 id="timeline-title">이슈 흐름</h2>
+        <p class="sub" id="timeline-sub"></p>
+        <button type="button" class="ghost table-toggle" data-target="timeline" aria-pressed="false">표로 보기</button>
+      </div>
+      <div id="timeline"></div>
+    </section>
+
+    <section class="card" aria-labelledby="activity-title">
+      <div class="card-head">
+        <h2 id="activity-title">언론사별 기사 흐름</h2>
+        <p class="sub">정시마다 기사 시각 기준으로 센 기사 수와, 기사 시각부터 수집기가 처음 본 시각까지의 피드 지연</p>
+        <button type="button" class="ghost table-toggle" data-target="activity" aria-pressed="false">표로 보기</button>
+      </div>
+      <div id="activity"></div>
+    </section>
+
+    <section class="card" aria-labelledby="feeds-title">
+      <div class="card-head">
+        <h2 id="feeds-title">수집 상태</h2>
+        <p class="sub">피드별 마지막 수집과 최근 24시간 기록</p>
+      </div>
+      <div id="feeds"></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>제목·링크·시각만 저장합니다. 기사 원문은 각 언론사에 있습니다.
+    이슈는 최근 1시간에 기사를 낸 언론사 가운데 <span id="rule">30%(최소 3곳)</span> 이상이 다룬 묶음입니다.
+    정각 직후 한꺼번에 나온 보도자료는 출처 하나로, 사진 기사는 세지 않습니다.</p>
+  </footer>
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+</div>
+</body>
+</html>

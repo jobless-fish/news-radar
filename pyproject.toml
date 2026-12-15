@@ -1,7 +1,7 @@
 [project]
 name = "news-radar"
 version = "0.1.0"
-description = "국내 언론사 RSS 수집기: 실시간 이슈 대시보드의 수집 단계"
+description = "국내 언론사 RSS로 지금 뜨는 이슈를 찾는 실시간 대시보드"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -21,6 +21,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["newsradar*"]
+
+[tool.setuptools.package-data]
+newsradar = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
