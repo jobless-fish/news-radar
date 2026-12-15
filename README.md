@@ -6,6 +6,8 @@
 웹 대시보드로 보여 주는 "지금 무엇이 화두인가" 실시간 이슈 대시보드입니다(1~4단계).
 켜면 이슈마다 Claude가 기사 제목만 보고 짧은 이름과 요약을 붙이고, 지금 이슈들을 몇 줄 브리핑으로 정리합니다(5단계).
 
+**공개 데모: https://jobless-fish.github.io/news-radar/** (GitHub Actions가 15분마다 수집·요약해 다시 올립니다)
+
 ![대시보드: 요약, 지금 뜨는 묶음, 언론사별 확산](docs/dashboard.png)
 
 ```
@@ -24,7 +26,7 @@ feeds.toml ─▶ 스케줄러 ─▶ 수집 스레드 ─▶ 파서 ─▶ 시�
 | 3. 이슈 감지 | 최근 1시간에 평소보다 많은 언론사가 다루는 묶음 찾기, 동시 공개 보도자료 가려내기, 되돌려 보기 도구 | 완료 |
 | 4. 대시보드 | 이슈 순위, 언론사별 확산, 이슈 흐름, 언론사×시간 기사 수, 수집 상태, 지난 시각 다시 보기 | 완료 |
 | 5. AI 요약 | 이슈 묶음에 짧은 이름과 요약, 지금 브리핑 (Claude Haiku 5.5, 제목만 보냄, 허용한 언론사만), 모델 비교 평가 도구 | 완료 (평가 실행 전) |
-| 공개 데모 | GitHub Actions가 15분마다 수집·AI 요약 → 정적 파일로 GitHub Pages 배포 (키는 저장소 시크릿) | 준비 (배포 전) |
+| 공개 데모 | GitHub Actions가 15분마다 수집·AI 요약 → 정적 파일로 GitHub Pages 배포 (키는 저장소 시크릿) | 완료 ([바로 보기](https://jobless-fish.github.io/news-radar/)) |
 
 ## 빠른 시작
 
@@ -541,6 +543,7 @@ python tools/label_eval.py report data/label_eval.json data/label_haiku.jsonl da
 
 GitHub Pages는 파일만 내려 주는 정적 호스팅이라 `serve` 같은 API 서버를 둘 수 없고, 브라우저에 API 키를 둘 수도 없습니다(페이지에 넣은 키는 방문자 누구나 봅니다).
 그래서 GitHub Actions가 15분마다 한 바퀴씩 돌고, 그 시각의 화면 데이터를 JSON 파일로 굳혀 배포합니다.
+지금 https://jobless-fish.github.io/news-radar/ 에서 돌고 있습니다.
 
 ```
 15분마다 (.github/workflows/pages.yml)
