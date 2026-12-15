@@ -23,6 +23,7 @@ const WORDS = {
   quiet: ["NO", "NEWS"],
   standby: ["SOON"],
   late: ["LATE"],
+  fresh: ["NEW!"], // 새 브리핑이 왔는데 아직 듣지 않음
 };
 const GLYPHS = {
   A: "01110 10001 10001 11111 10001 10001 10001", B: "11110 10001 10001 11110 10001 10001 11110",
@@ -485,7 +486,7 @@ export async function mount(stage, options = {}) {
     pivot.rotation.z = -live.gaze.y * 0.2 + (talking ? Math.sin(t * 9) * 0.025 : 0);
     pivot.rotation.x = 0.05 * Math.sin(t * 0.6) - live.gaze.x * 0.06;
     // 방송 중이면 마이크 끝과 귀 불빛이 천천히 숨쉰다
-    const pulse = live.state === "onair" ? 0.78 + 0.22 * Math.sin(t * TAU * 0.9) : 0.6;
+    const pulse = live.state === "onair" || live.state === "fresh" ? 0.78 + 0.22 * Math.sin(t * TAU * 0.9) : 0.6;
     mats.glow.color.set(colors.glow).multiplyScalar(talking ? 1.15 : pulse + 0.25);
   }
 

@@ -29,7 +29,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 HOURS = (3, 6, 12, 24)
 # web.py가 헤더로 보내는 것과 같은 정책. frame-ancestors는 meta로 줄 수 없어 뺀다
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; "
-       "base-uri 'none'; form-action 'none'")
+       "font-src 'self'; base-uri 'none'; form-action 'none'")
 
 
 def _write(path: Path, data: Any) -> int:
@@ -81,6 +81,7 @@ def export_site(conn: sqlite3.Connection, out: Path, at: int, params: TrendParam
     for name in ("app.js", "style.css"):
         shutil.copyfile(STATIC_DIR / name, out / name)
     shutil.copytree(STATIC_DIR / "andi", out / "andi")  # 앤디 3D(three.js 묶음, 모델, 대체 그림, 저작자 표시)
+    shutil.copytree(STATIC_DIR / "fonts", out / "fonts")  # Pretendard 글꼴(조각 woff2, CSS, OFL 라이선스)
     return {**meta, "bytes": size}
 
 

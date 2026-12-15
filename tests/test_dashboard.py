@@ -1,5 +1,6 @@
 import itertools
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -339,6 +340,21 @@ def test_server_serves_andi_files(server):
     status, _, body = get(server + "/andi/CREDITS.txt")
     assert status == 200 and b"victory_mirosya" in body and b"CC-BY-4.0" in body
     assert get(server + "/andi/../web.py")[0] == 404  # 목록에 없는 파일은 내주지 않는다
+
+
+def test_server_serves_pretendard(server):
+    # 글꼴은 Pretendard(SIL OFL 1.1): CSS가 가리키는 조각 woff2를 모두 내주고, CSP가 우리 글꼴을 허용한다
+    status, headers, body = get(server + "/fonts/pretendard/pretendard.css")
+    assert status == 200 and headers["Content-Type"].startswith("text/css")
+    parts = re.findall(r"url\(\./(woff2-dynamic-subset/[^)]+\.woff2)\)", body.decode())
+    assert len(parts) > 50 and "font-family: 'Pretendard Variable'" in body.decode()
+    for part in parts[:3] + parts[-3:]:
+        status, headers, font = get(server + "/fonts/pretendard/" + part)
+        assert status == 200 and headers["Content-Type"] == "font/woff2" and font[:4] == b"wOF2"
+    status, _, body = get(server + "/fonts/pretendard/LICENSE.txt")
+    assert status == 200 and b"SIL Open Font License" in body
+    status, headers, page = get(server + "/")
+    assert "font-src 'self'" in headers["Content-Security-Policy"] and b"fonts/pretendard/pretendard.css" in page
 
 
 def test_server_api(server):

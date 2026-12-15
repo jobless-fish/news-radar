@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NewsRom : ANDI · 개요</title>
+<link rel="stylesheet" href="fonts/pretendard/pretendard.css">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
@@ -29,7 +30,7 @@
     </div>
     <nav class="nav" id="nav" aria-label="화면">
       <span class="grp">한눈에</span>
-      <a data-view="overview"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8.5" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.2"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.2"/><rect x="3.5" y="15" width="7" height="5.5" rx="1.2"/></svg><span>개요</span></a>
+      <a data-view="overview"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8.5" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.2"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.2"/><rect x="3.5" y="15" width="7" height="5.5" rx="1.2"/></svg><span>개요</span><span class="badge" id="nav-overview" title="새 브리핑이 도착했습니다" hidden>NEW</span></a>
       <span class="grp">이슈</span>
       <a data-view="hot"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.9 3.4 5.2 5.4 5.2 10.2a5.2 5.2 0 0 1-10.4 0c0-2.3 1.1-3.8 2.5-5 .3 1.7 1.1 2.7 2.1 3.2C10.9 8.7 11 5.8 12 3z"/></svg><span>HOT 이슈</span><span class="badge" id="nav-hot" hidden></span></a>
       <a data-view="category"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="7.5" r="3.5"/><rect x="13.5" y="4" width="7" height="7" rx="1.2"/><path d="M7.5 13.5l3.9 6.5H3.6z"/><circle cx="17" cy="17" r="3.5"/></svg><span>카테고리 HOT</span></a>
@@ -87,30 +88,39 @@
           <!-- 앤디(ANDI)의 브리핑 무대: 3D 앵커 봇이 위쪽 NOW HOT에서 넘어가는 줄을 말풍선으로 읽어 준다 -->
           <section class="card primary andi-card" id="ov-brief-card" aria-labelledby="ov-brief-title" hidden>
             <div class="card-head">
-              <h2 id="ov-brief-title">ANDI 브리핑 <span class="ai-badge" title="AI가 기사 제목만 보고 쓴 문장">AI</span></h2>
+              <div class="andi-head">
+                <h2 id="ov-brief-title">ANDI 브리핑</h2>
+                <!-- 주석처럼 작은 i: 마우스를 올리거나 누르면 ANDI라는 줄임말을 풀어 준다 -->
+                <span class="info-wrap" id="andi-about-wrap">
+                  <button type="button" class="info-i" id="andi-about-btn" aria-expanded="false" aria-controls="andi-about" aria-label="ANDI 이름 풀이">i</button>
+                  <span class="info-panel" id="andi-about">
+                    <span class="info-title">ANDI(앤디)는 줄임말입니다</span>
+                    <span class="acro"><b>A</b>I <b>N</b>ews <b>D</b>esk <b>I</b>ntelligence</span>
+                    <span>AI 뉴스 데스크 인텔리전스. 이 화면에서 브리핑을 맡은 AI 뉴스 앵커입니다.</span>
+                    <span>여러 언론사가 함께 다룬 이슈를 기사 제목만 보고 골라, 방송 앵커처럼 몇 줄로 정리해 전합니다. 기사 본문은 읽지 않습니다.</span>
+                    <span class="info-note"><span class="ai-badge">AI</span> 표시는 AI가 쓴 문장이라는 뜻입니다.</span>
+                  </span>
+                </span>
+                <span class="ai-badge" title="AI가 기사 제목만 보고 쓴 문장">AI</span>
+              </div>
               <p class="sub" id="ov-brief-sub"></p>
-              <details class="pop andi-all" id="andi-all" hidden>
-                <summary class="more">전체 보기</summary>
-                <div class="pop-panel">
-                  <p class="pop-title" id="andi-all-title">지금 브리핑</p>
-                  <div id="ov-brief"></div>
-                  <p class="credit">3D 모델: <a href="https://sketchfab.com/3d-models/cute-robot-6aadb75f596742ada2814ad4593f0032">“cute robot”</a> by <a href="https://sketchfab.com/victory_mirosya">victory_mirosya</a>, <a href="http://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. 헤드셋·넥타이·얼굴 화면은 덧붙였습니다.</p>
-                </div>
-              </details>
             </div>
             <div class="andi">
-              <div class="andi-stage" id="andi-stage" title="앤디를 누르면 인사합니다" aria-hidden="true"><div class="andi-poster"></div></div>
+              <div class="andi-stage" id="andi-stage" title="앤디를 누르면 다음 소식으로 넘어갑니다" aria-hidden="true"><div class="andi-poster"></div></div>
               <div class="andi-talk">
                 <p class="andi-name"><b>앤디</b>AI 뉴스 데스크</p>
-                <div class="andi-bubble" id="andi-bubble" aria-hidden="true"></div>
-                <p class="sr-only" id="andi-sr"></p>
-                <div class="andi-ctrl" id="andi-ctrl" hidden>
-                  <button type="button" class="seg" id="andi-prev" aria-label="앞 줄">‹</button>
-                  <span class="andi-count" id="andi-count"></span>
-                  <button type="button" class="seg" id="andi-next" aria-label="다음 줄">›</button>
+                <!-- 말풍선을 누르면 다음 줄. 마우스를 올리거나 키보드로 오면 안쪽 양 끝에 ‹ › 단추가 나타난다 -->
+                <div class="andi-say">
+                  <div class="andi-bubble" id="andi-bubble" aria-hidden="true"></div>
+                  <svg class="andi-tail" viewBox="0 0 9 14" aria-hidden="true"><path class="fill" d="M9.6 0.2L1 7l8.6 6.8z"/><path class="line" d="M9 0.6L1 7l8 6.4"/></svg>
+                  <button type="button" class="andi-nav prev" id="andi-prev" aria-label="앤디 브리핑 앞 줄" title="앞 줄" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+                  <button type="button" class="andi-nav next" id="andi-next" aria-label="앤디 브리핑 다음 줄" title="다음 줄" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
                 </div>
+                <p class="sr-only" id="andi-sr"></p>
               </div>
             </div>
+            <!-- 휴대폰에서는 옆 메뉴 아래 저작자 표시가 숨으므로 무대 아래에 둔다 -->
+            <p class="credit andi-credit">앤디 3D 모델 <a href="https://sketchfab.com/3d-models/cute-robot-6aadb75f596742ada2814ad4593f0032">“cute robot”</a> © <a href="https://sketchfab.com/victory_mirosya">victory_mirosya</a> · <a href="http://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 헤드셋·넥타이·얼굴 화면은 덧붙임</p>
           </section>
           <section class="card" aria-labelledby="ov-hot-title">
             <div class="card-head">
@@ -212,7 +222,7 @@
       <p>기사 원문은 각 언론사에 있습니다.
       이슈는 최근 1시간에 기사를 낸 언론사 가운데 <span id="rule">30%(최소 3곳)</span> 이상이 다룬 묶음입니다.
       정각 직후 한꺼번에 나온 보도자료는 출처 하나로, 사진 기사는 세지 않습니다.</p>
-      <p id="static-note" hidden>이 페이지는 GitHub Actions가 정해진 간격으로 수집·판정과 AI 요약을 돌려 만든 정적 데모입니다.
+      <p id="static-note" hidden>이 페이지는 정해진 간격으로 수집·판정과 AI 요약을 돌려 만든 정적 화면입니다.
       지난 시각 보기는 <code>news-radar serve</code>에서 쓸 수 있습니다.
       재배포 금지 고지가 있는 언론사(연합뉴스)의 기사 제목은 싣지 않고 원문 링크만 남깁니다.</p>
       <p class="credit">AI 브리핑 앵커 앤디(ANDI)의 3D 모델은 <a href="https://sketchfab.com/3d-models/cute-robot-6aadb75f596742ada2814ad4593f0032">“cute robot”</a> by <a href="https://sketchfab.com/victory_mirosya">victory_mirosya</a>, <a href="http://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 작품을 바탕으로 헤드셋·넥타이·얼굴 화면을 덧붙인 것입니다.</p>

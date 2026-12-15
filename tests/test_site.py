@@ -62,6 +62,10 @@ def test_run_once_then_export(make_rig, tmp_path):
     assert (out / "app.js").exists() and (out / "style.css").exists()
     for name in ("andi.js", "andi.glb", "andi-light.webp", "andi-dark.webp", "CREDITS.txt"):
         assert (out / "andi" / name).stat().st_size > 0
+    fonts = out / "fonts" / "pretendard"  # Pretendard 글꼴도 함께 싣고, 페이지의 CSP가 허용한다
+    assert (fonts / "pretendard.css").exists() and (fonts / "LICENSE.txt").exists()
+    assert len(list((fonts / "woff2-dynamic-subset").glob("*.woff2"))) > 50
+    assert "font-src 'self'" in html
     ov = json.loads((out / "data" / "overview-6.json").read_text(encoding="utf-8"))
     assert ov["ai"]["labels"][str(sid)]["name"]
     story = json.loads((out / "data" / "story" / f"{sid}.json").read_text(encoding="utf-8"))

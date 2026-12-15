@@ -37,11 +37,21 @@ STATIC_FILES = {
     "/andi/andi-light.webp": ("andi/andi-light.webp", "image/webp"),
     "/andi/andi-dark.webp": ("andi/andi-dark.webp", "image/webp"),
     "/andi/CREDITS.txt": ("andi/CREDITS.txt", "text/plain; charset=utf-8"),
+    # Pretendard 글꼴(SIL OFL 1.1): CSS 하나와 한글 조각 woff2들. 브라우저는 화면에 나온 글자의 조각만 받는다
+    "/fonts/pretendard/pretendard.css": ("fonts/pretendard/pretendard.css", "text/css; charset=utf-8"),
+    "/fonts/pretendard/LICENSE.txt": ("fonts/pretendard/LICENSE.txt", "text/plain; charset=utf-8"),
 }
+_FONT_PARTS = "fonts/pretendard/woff2-dynamic-subset"
+_font_dir = resources.files("newsradar").joinpath("static", *_FONT_PARTS.split("/"))
+if _font_dir.is_dir():
+    for _f in _font_dir.iterdir():
+        if _f.name.endswith(".woff2"):
+            STATIC_FILES[f"/{_FONT_PARTS}/{_f.name}"] = (f"{_FONT_PARTS}/{_f.name}", "font/woff2")
 SECURITY_HEADERS = {
     # 기사 제목은 피드에서 온 남의 글이다. 화면은 textContent로만 넣고, 스크립트는 우리 파일만 허용한다
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-                               "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                               "img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; "
+                               "frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
 }

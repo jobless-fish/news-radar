@@ -329,6 +329,7 @@ function rangeHelp() {
 /* ---------- 그리기 ---------- */
 
 function renderAll() {
+  if (state.data) noteBrief();
   renderChrome();
   renderBanner();
   if (!state.data) return;
@@ -337,7 +338,7 @@ function renderAll() {
 
 function renderChrome() {
   const v = VIEWS[state.view];
-  document.title = `NewsRom : ANDI · ${v.title}`;
+  document.title = pageTitle();
   $("page-title").textContent = v.title;
   for (const sec of document.querySelectorAll(".view")) sec.hidden = sec.dataset.view !== state.view;
   $("foot").hidden = state.view === "overview"; // 개요는 한 화면에 들어오게: 판정 규칙은 '지금 이슈' 칸에 마우스를 올리면 보인다
@@ -515,24 +516,47 @@ function renderKpis() {
   );
 }
 
-/* AI 브리핑: AI를 한 번이라도 돌린 DB에서만 보인다 */
 /* ---------- 앤디(ANDI) 브리핑 무대와 머리말 NOW HOT ----------
-   대본은 인사 → 브리핑 줄 하나씩 → 맺음. 머리말(NOW HOT)은 같은 줄을 한 줄씩 넘기고(플립), 앤디는 말풍선으로 읽는다.
-   브리핑이 없으면 머리말은 HOT 이슈 제목을 넘긴다. 마우스를 올리거나 전체 보기를 열면 멈춘다.
+   대본은 인사(늘 자기소개로 시작) → 브리핑 줄 하나씩 → 맺음. 앤디나 말풍선을 누르면(키보드는 ‹ ›) 다음 줄로 넘어가고,
+   저절로 넘어가지는 않는다. 머리말(NOW HOT)은 브리핑 줄의 첫 문장을(브리핑이 없으면 HOT 이슈 제목을) 혼자 돌려 보이다가,
+   대본을 넘기면 그 줄로 맞춘다. 보고 있는 동안 새 브리핑이 오면 개요 메뉴에 NEW, 탭 제목 앞에 (새 브리핑)을 붙이고
+   앤디 얼굴에 NEW!를 띄운다. 새 브리핑의 첫 줄로 넘어가면 알림을 끈다.
    3D 앤디(andi/andi.js, three.js 포함)는 무대가 보일 때 쉬는 틈에 받는다. 못 받으면 같은 모습의 그림을 그대로 둔다. */
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 const desk = {
-  key: "", flipKey: "",
-  script: [], // [{ say, flip: 줄 번호 | null, sec }]
+  storyKey: "", sayKey: "", flipKey: "",
+  script: [], // [{ say, flip: 줄 번호 | null }]
   flips: [], // [{ n, text }]
   brief: false, mood: null,
-  i: 0, f: 0, elapsed: 0, due: 6,
+  i: 0, f: 0, flipElapsed: 0,
   hover: false, typer: 0,
+  briefAt: undefined, // 이 창에서 지금 시각으로 본 마지막 브리핑의 작성 시각(undefined: 아직 못 받음)
+  fresh: false, // 보는 동안 새 브리핑이 왔고 아직 듣지 않았다
   ctl: null, loading: false, failed: false,
 };
 // 브리핑 한 줄은 두 문장까지다. 머리말 플립에는 첫 문장만, 말풍선에는 줄 전체를 보인다
 const firstSentence = (text) => text.match(/^.+?[.!?](?=\s)/)?.[0] ?? text;
-const sayTime = (text) => Math.min(11, Math.max(4.5, 2 + text.length * 0.075)); // 읽는 데 드는 시간(초)
+const flipTime = (text) => Math.min(9, Math.max(5, 2 + text.length * 0.08)); // 머리말 한 줄을 두는 시간(초)
+
+function pageTitle() {
+  return `${desk.fresh ? "(새 브리핑) " : ""}NewsRom : ANDI · ${VIEWS[state.view].title}`;
+}
+
+// 데이터를 받을 때마다(어느 화면이든): 지금 시각으로 보는 중에 브리핑이 바뀌었으면 새 브리핑 알림을 켠다
+function noteBrief() {
+  const ai = state.data?.ai;
+  const at = ai?.seen ? ai.briefing?.created_at ?? null : null;
+  if (state.live) {
+    if (at && desk.briefAt !== undefined && at !== desk.briefAt) desk.fresh = true;
+    desk.briefAt = at;
+  }
+  if (!at) desk.fresh = false;
+  showFresh();
+}
+function showFresh() {
+  $("nav-overview").hidden = !desk.fresh;
+  document.title = pageTitle();
+}
 
 function renderBrief() {
   const d = state.data;
@@ -556,59 +580,69 @@ function renderBrief() {
     desk.flipKey = flipKey;
     desk.flips = flips;
     desk.f = 0;
+    desk.flipElapsed = 0;
     showFlip(false);
   }
   desk.brief = Boolean(b);
   if (!show) {
     desk.script = [];
-    desk.key = "";
+    desk.storyKey = desk.sayKey = "";
     return;
   }
 
   const excluded = ai.excluded_outlets.length ? `, ${ai.excluded_outlets.join("·")} 제외` : "";
   const issues = d.summary.issues;
-  const mood = late ? "late" : b ? "onair" : issues ? "standby" : "quiet";
-  let intro;
+  const mood = late ? "late" : b ? (desk.fresh ? "fresh" : "onair") : issues ? "standby" : "quiet";
+  const hello = "안녕하세요, AI 뉴스 데스크 앤디입니다.";
+  const count = b ? `최근 ${win} 동안 ${issueMin}곳 이상의 언론사가 함께 다룬 이슈 ${num.format(b.story_ids.length)}건` : "";
+  let news;
   if (late) {
-    intro = b ? `기사 수집이 늦어지고 있습니다. 마지막으로 받은 ${hm(d.at)} 기준 브리핑을 전해 드립니다.`
+    news = b ? `기사 수집이 늦어지고 있어, 마지막으로 받은 ${hm(d.at)} 기준 브리핑을 전해 드립니다.`
       : "기사 수집이 늦어지고 있습니다. 새 소식이 들어오는 대로 전해 드리겠습니다.";
+  } else if (b && desk.fresh) {
+    news = `새 브리핑이 도착했습니다. ${count}입니다.`;
   } else if (b) {
-    intro = `안녕하세요, AI 뉴스 데스크 앤디입니다. 최근 ${win} 동안 ${issueMin}곳 이상의 언론사가 함께 다룬 이슈 ` +
-      `${num.format(b.story_ids.length)}건을 전해 드립니다.`;
+    news = `${count}을 전해 드립니다.`;
   } else if (issues) {
-    intro = `새 브리핑을 준비하고 있습니다. 그동안 위쪽 NOW HOT에서 지금 뜨는 이슈 ${num.format(top.length)}건을 차례로 보여 드립니다.`;
+    news = "새 브리핑을 준비하고 있습니다. 그동안 위쪽 NOW HOT에서 지금 뜨는 이슈를 차례로 보여 드립니다.";
   } else {
-    intro = `지금은 ${issueMin}곳 이상의 언론사가 함께 다룬 이슈가 없습니다. 새 기사가 모이는 대로 전해 드리겠습니다.`;
+    news = `지금은 ${issueMin}곳 이상의 언론사가 함께 다룬 이슈가 없습니다. 새 기사가 모이는 대로 전해 드리겠습니다.`;
   }
-  const script = [{ say: intro, flip: null }];
+  const hint = b ? " 저나 말풍선을 누르면 다음 소식으로 넘어갑니다." : "";
+  const outro = b ? `이상 앤디였습니다. ${hm(b.created_at)} 브리핑입니다. ` +
+    "다음 정리 때 새 브리핑이 나오면 개요에 알림을 띄워 불러 드릴게요." : "";
+  const script = [{ say: `${hello} ${news}${hint}`, flip: null }];
   if (b) {
     b.lines.forEach((line, i) => script.push({ say: line, flip: i }));
-    script.push({ say: `이상 앤디였습니다. ${hm(b.created_at)}에 기사 제목만 보고 쓴 브리핑입니다.`, flip: null });
+    script.push({ say: outro, flip: null });
   }
-  for (const it of script) it.sec = sayTime(it.say);
 
   $("ov-brief-sub").textContent = b
     ? `${hm(b.created_at)} 작성 · 이슈 ${num.format(b.story_ids.length)}개 · ${b.model_name} · 제목만 사용${excluded}`
     : `기사 제목만 보고 씁니다${excluded}`;
-  $("andi-sr").textContent = `앤디: ${intro}${b ? " 브리핑 전체는 '전체 보기'에서 읽을 수 있습니다." : ""}`;
-  $("andi-ctrl").hidden = !b;
-  $("andi-all").hidden = !b;
-  if (b) {
-    $("andi-all-title").textContent = `${hm(b.created_at)} 브리핑 · ${b.lines.length}줄`;
-    $("ov-brief").replaceChildren(h("ul", { class: "brief-lines" }, b.lines.map((line) => h("li", { text: line }))));
-  } else {
-    $("andi-all").open = false;
-    $("ov-brief").replaceChildren();
-  }
+  // 말풍선은 화면 읽기 프로그램에 숨기고, 대본 전체를 글로 둔다
+  $("andi-sr").textContent = `앤디: ${hello} ${news}` +
+    (b ? ` ${b.lines.map((line, i) => `${i + 1}. ${line}`).join(" ")} ${outro}` : "");
+  $("andi-prev").hidden = $("andi-next").hidden = !b;
+  const tip = b ? "누르면 다음 소식으로 넘어갑니다" : "";
+  $("andi-stage").title = b ? `앤디를 ${tip}` : "앤디를 누르면 인사합니다";
+  $("andi-bubble").title = tip;
 
-  const key = `${mood}\n${script.map((x) => x.say).join("\n")}`;
-  if (key !== desk.key) { // 대본이 바뀌었을 때만 처음부터(1분마다 새로 받아도 읽던 자리를 지킨다)
-    const moodChanged = mood !== desk.mood;
-    desk.key = key;
-    desk.script = script;
-    desk.mood = mood;
-    desk.i = moodChanged || desk.i >= script.length ? 0 : desk.i;
+  // 새 브리핑이거나 앤디의 상태가 바뀌면 인사부터. 1분마다 같은 브리핑을 다시 받으면 읽던 줄을 지킨다
+  const storyKey = b ? `b${b.created_at}` : mood;
+  if (storyKey !== desk.storyKey) {
+    desk.storyKey = storyKey;
+    desk.i = 0;
+  }
+  desk.i = Math.min(desk.i, script.length - 1);
+  desk.script = script;
+  const sayKey = script.map((x) => x.say).join("\n");
+  if (sayKey !== desk.sayKey) {
+    desk.sayKey = sayKey;
     showScript();
+  }
+  if (mood !== desk.mood) {
+    desk.mood = mood;
     if (desk.ctl) desk.ctl.setState(mood);
   }
   ensureAndi();
@@ -630,69 +664,93 @@ function showFlip(animate = true) {
     it.n ? h("span", { class: "flip-n", text: it.n }) : null, h("span", { class: "flip-t", text: it.text })));
 }
 
-// 말풍선: 대본의 모든 줄을 같은 칸에 숨겨 겹쳐 두어(높이 고정) 지금 줄만 타자 치듯 보인다
+// 말풍선 한 마디: 문장마다 새 줄(블록)에서 시작하고, 문장 안에서는 줄 길이를 고르게 나눈다(text-wrap: balance).
+// 아직 치지 않은 글자도 숨긴 채 자리를 잡아 두어, 타자 치는 동안 줄바꿈이 흔들리지 않는다
+function sayNode(cls, text) {
+  const sents = text.split(/(?<=[.!?])\s+(?=\S)/);
+  return h("p", { class: cls }, sents.map((t) => h("span", { class: "sent" },
+    h("span", { class: "t" }), h("span", { class: "r", text: t }))));
+}
+// 앞에서부터 n글자만 보이게(문장 사이 공백은 세지 않는다). 커서는 지금 치는 문장의 끝에 둔다
+function typeTo(p, n, caret) {
+  let left = n;
+  let at = null; // 커서를 둘 문장(아직 덜 친 첫 문장, 다 쳤으면 마지막 문장)
+  for (const sent of p.children) {
+    const t = sent.querySelector(".t");
+    const r = sent.querySelector(".r");
+    const all = t.textContent + r.textContent;
+    const k = Math.max(0, Math.min(all.length, left));
+    t.textContent = all.slice(0, k);
+    r.textContent = all.slice(k);
+    left -= all.length;
+    if (!at && k < all.length) at = t;
+  }
+  if (caret) (at ?? p.lastElementChild?.querySelector(".t"))?.after(caret);
+}
+
+// 말풍선: 대본의 모든 마디를 같은 칸에 숨겨 겹쳐 두어(높이 고정) 지금 마디만 타자 치듯 보인다
 function showScript() {
   const it = desk.script[desk.i];
   if (!it) return;
   clearInterval(desk.typer);
-  const say = h("p", { class: "say" });
-  $("andi-bubble").replaceChildren(...desk.script.map((x) => h("p", { class: "ghost", text: x.say })), say);
-  const lines = desk.script.filter((x) => x.flip != null).length;
-  $("andi-count").textContent = it.flip != null ? `${it.flip + 1}/${lines}` : desk.i === 0 ? "인사" : "끝";
-  desk.elapsed = 0;
-  desk.due = it.sec;
-  if (it.flip != null && desk.brief && desk.f !== it.flip) {
+  const say = sayNode("say", it.say);
+  $("andi-bubble").replaceChildren(...desk.script.map((x) => sayNode("ghost", x.say)), say);
+  if (it.flip != null && desk.brief && desk.f !== it.flip) { // 머리말도 지금 읽는 줄로
     desk.f = it.flip;
+    desk.flipElapsed = 0;
     showFlip();
   }
   if (desk.ctl) {
     if (it.flip != null) desk.ctl.look(0.45, -0.9, 0.8); // 넘어간 머리말을 한번 보고 읽는다
     desk.ctl.talk(REDUCED.matches ? 0 : it.say.length / 32 + 0.4);
   }
+  const total = it.say.replace(/(?<=[.!?])\s+(?=\S)/g, "").length;
   if (REDUCED.matches) {
-    say.textContent = it.say;
+    typeTo(say, total);
     return;
   }
-  const text = document.createTextNode("");
-  say.append(text, h("span", { class: "caret" }));
+  const caret = h("span", { class: "caret" });
   let n = 0;
+  typeTo(say, 0, caret);
   desk.typer = setInterval(() => {
     n += 2;
-    text.data = it.say.slice(0, n);
-    if (n >= it.say.length) {
+    typeTo(say, n, caret);
+    if (n >= total) {
       clearInterval(desk.typer);
-      say.lastChild.remove();
+      caret.remove();
     }
   }, 60);
 }
 
-// 저절로 넘기기: 개요를 보고 있고, 마우스가 무대·머리말 위에 없고, 전체 보기를 닫았을 때만 시간이 간다
-function deskActive() {
-  return state.data && state.view === "overview" && !document.hidden && !desk.hover && !$("andi-all").open
-    && !REDUCED.matches;
-}
+// 머리말만 저절로 돈다: 개요를 보고 있고, 마우스가 머리말 위에 없을 때
 function deskTick() {
-  if (!deskActive()) return;
-  desk.elapsed += 0.25;
-  if (desk.elapsed < desk.due) return;
-  if (desk.script.length > 1) {
-    desk.i = (desk.i + 1) % desk.script.length;
-    showScript();
-  } else {
-    desk.elapsed = 0;
-    desk.due = 5;
-  }
-  if (!desk.brief && desk.flips.length > 1) {
-    desk.f = (desk.f + 1) % desk.flips.length;
-    showFlip();
-  }
+  if (!state.data || state.view !== "overview" || document.hidden || desk.hover || REDUCED.matches) return;
+  if (desk.flips.length < 2) return;
+  desk.flipElapsed += 0.25;
+  if (desk.flipElapsed < flipTime(desk.flips[desk.f]?.text ?? "")) return;
+  desk.f = (desk.f + 1) % desk.flips.length;
+  desk.flipElapsed = 0;
+  showFlip();
 }
+// 대본 넘기기(앤디·말풍선을 누르거나 ‹ ›). 맺음 다음은 인사로 돌아간다. 브리핑이 없으면 머리말을 넘긴다
 function deskStep(dir) {
   const n = desk.script.length;
-  if (n < 2) return;
+  if (n < 2) {
+    if (desk.flips.length < 2) return;
+    desk.f = (desk.f + dir + desk.flips.length) % desk.flips.length;
+    desk.flipElapsed = 0;
+    showFlip();
+    return;
+  }
   desk.i = (desk.i + dir + n) % n;
+  if (desk.fresh && desk.i > 0) { // 새 브리핑을 듣기 시작했다: 알림을 끄고, 인사말을 평소대로 다시 짜며 이 줄을 띄운다
+    desk.fresh = false;
+    showFresh();
+    desk.sayKey = "";
+    renderBrief();
+    return;
+  }
   showScript();
-  desk.due += 6; // 직접 넘겼으면 조금 더 오래 둔다
 }
 
 function ensureAndi() {
@@ -727,17 +785,30 @@ function ensureAndi() {
 }
 
 function setupDesk() {
-  const card = $("ov-brief-card");
-  const hold = (on) => () => { desk.hover = on; };
-  for (const el of [card, $("now-flip")]) {
-    el.addEventListener("mouseenter", hold(true));
-    el.addEventListener("mouseleave", hold(false));
+  const flip = $("now-flip");
+  flip.addEventListener("mouseenter", () => { desk.hover = true; });
+  flip.addEventListener("mouseleave", () => { desk.hover = false; });
+  // 앤디(무대)나 말풍선을 누르면 다음 줄. 무대를 누르면 앤디는 andi.js에서 한번 뛰어오른다
+  for (const el of [$("andi-stage"), $("andi-bubble")]) {
+    el.addEventListener("click", () => {
+      if (window.getSelection()?.toString()) return; // 글을 고르던 중이면 넘기지 않는다
+      deskStep(1);
+    });
   }
-  card.addEventListener("focusin", hold(true));
-  card.addEventListener("focusout", (e) => { if (!card.contains(e.relatedTarget)) desk.hover = false; });
   $("andi-prev").addEventListener("click", () => deskStep(-1));
   $("andi-next").addEventListener("click", () => deskStep(1));
   setInterval(deskTick, 250);
+
+  // ANDI 이름 풀이(작은 i): 누르면 열어 두고, 밖을 누르거나 Esc로 닫는다. 마우스를 올리면 CSS로 잠깐 보인다
+  const about = $("andi-about-wrap");
+  const aboutBtn = $("andi-about-btn");
+  const setAbout = (on) => {
+    about.classList.toggle("open", on);
+    aboutBtn.setAttribute("aria-expanded", String(on));
+  };
+  aboutBtn.addEventListener("click", () => setAbout(!about.classList.contains("open")));
+  document.addEventListener("click", (e) => { if (!about.contains(e.target)) setAbout(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") setAbout(false); });
 }
 
 // HOT 이슈 TOP 5: 제목만. 누르면 HOT 이슈 화면에서 그 묶음을 펼친다
@@ -802,7 +873,7 @@ function renderWave() {
   const px = (el, prop) => parseFloat(getComputedStyle(el)[prop]) || 0;
   const card = box.closest(".card");
   const below = px(card, "paddingBottom") + px(card, "borderBottomWidth") + px(box.closest(".main-col"), "paddingBottom") + 2;
-  const H = narrow ? 180 : Math.round(Math.min(320, Math.max(72, innerHeight - top - axisH - below)));
+  const H = narrow ? 180 : Math.round(Math.min(640, Math.max(72, innerHeight - top - axisH - below)));
   const maxT = Math.max(...totals, 1);
   const scale = (H - 8) / maxT;
   const xs = idx.map((_, k) => (idx.length === 1 ? W / 2 : (k / (idx.length - 1)) * W));
@@ -1646,6 +1717,15 @@ function setupControls() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => { if (state.data && state.view === "overview") renderWave(); });
   });
+  // 위쪽(앤디·TOP 5) 칸 높이가 바뀌어도(글꼴을 늦게 받거나 말풍선 대본이 바뀔 때) 파도를 남은 높이에 다시 맞춘다
+  let gridH = 0;
+  new ResizeObserver(([e]) => {
+    const hNow = Math.round(e.contentRect.height);
+    if (!hNow || hNow === gridH) return;
+    gridH = hNow;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => { if (state.data && state.view === "overview") renderWave(); });
+  }).observe($("ov-grid"));
   window.addEventListener("popstate", onNav);
   window.addEventListener("hashchange", onNav);
   setInterval(() => {
